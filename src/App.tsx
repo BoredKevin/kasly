@@ -367,11 +367,7 @@ export default function App() {
         </ProtectedLayout>
       </Route>
       <Route path="/treasury/keys">
-        <ProtectedLayout>
-          <TreasuryErrorBoundary>
-            <TreasuryView />
-          </TreasuryErrorBoundary>
-        </ProtectedLayout>
+        <Redirect to="/profile" />
       </Route>
       <Route path="/treasury/admin">
         <ProtectedLayout>

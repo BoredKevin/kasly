@@ -9,14 +9,12 @@ import { TreasurySidebar, TreasuryTab } from "./TreasurySidebar";
 import { FundOverviewPane } from "./FundOverviewPane";
 import { LedgerPane } from "../ledger";
 import { DuesSpreadsheetPane, BulkDuesEntryPane } from "../dues";
-import { MyKeysPane } from "./MyKeysPane";
 import { AdminPane } from "./AdminPane";
 import { InvoicesPane } from "../invoices";
 import { ReceiptsPane } from "../receipts/ReceiptsPane";
 import { RecordPaymentModal } from "./RecordPaymentModal";
 import { CreateDueEventModal } from "./CreateDueEventModal";
 import { CreateManualDuesModal } from "./CreateManualDuesModal";
-import { GenerateKeyModal } from "./GenerateKeyModal";
 import { CreateFundModal } from "./CreateFundModal";
 import { SharedEntryPage } from "./SharedEntryPage";
 import { Landmark } from "lucide-react";
@@ -86,7 +84,6 @@ export function TreasuryView({
     if (loc === "/treasury/bulk-dues" || loc === "/treasury/dues/bulk") return "bulk-dues";
     if (loc === "/treasury/invoices") return "invoices";
     if (loc === "/treasury/receipts") return "receipts";
-    if (loc === "/treasury/keys") return "keys";
     if (loc === "/treasury/admin") return "admin";
     return "overview";
   };
@@ -123,7 +120,6 @@ export function TreasuryView({
 
   const [isDueEventOpen, setIsDueEventOpen] = useState(false);
   const [isCreateDuesModalOpen, setIsCreateDuesModalOpen] = useState(false);
-  const [isKeyGenOpen, setIsKeyGenOpen] = useState(false);
   const [isCreateFundOpen, setIsCreateFundOpen] = useState(false);
 
   const handleOpenRecordPayment = (prefill?: {
@@ -185,7 +181,6 @@ export function TreasuryView({
 
   // Resolved tab: if on a tab user lacks permission for, fallback to overview
   const safeCurrentTab: TreasuryTab | "entry" =
-    (currentTab === "keys" && !canSign) ||
     (currentTab === "admin" && !canAdmin)
       ? "overview"
       : currentTab;
@@ -219,7 +214,6 @@ export function TreasuryView({
               if (tab === "bulk-dues") setLocation("/treasury/bulk-dues");
               if (tab === "invoices") setLocation("/treasury/invoices");
               if (tab === "receipts") setLocation("/treasury/receipts");
-              if (tab === "keys") setLocation("/treasury/keys");
               if (tab === "admin") setLocation("/treasury/admin");
             }}
             activeFundId={activeFundId}
@@ -250,7 +244,7 @@ export function TreasuryView({
                   onSelectFund={setActiveFundId}
                   onNavigateToLedger={() => setLocation("/treasury/ledger")}
                   onOpenRecordPayment={() => handleOpenRecordPayment()}
-                  onOpenKeyGen={() => setIsKeyGenOpen(true)}
+                  onOpenKeyGen={() => setLocation("/profile")}
                   onOpenCreateFund={() => setIsCreateFundOpen(true)}
                 />
               </div>
@@ -262,7 +256,7 @@ export function TreasuryView({
                   fundId={activeFundId}
                   organizationId={effectiveOrgId}
                   onOpenRecordPayment={() => handleOpenRecordPayment()}
-                  onOpenKeyGen={() => setIsKeyGenOpen(true)}
+                  onOpenKeyGen={() => setLocation("/profile")}
                 />
               </div>
             )}
@@ -300,7 +294,7 @@ export function TreasuryView({
                     handleSelectTab("dues");
                     setLocation("/treasury/dues");
                   }}
-                  onOpenKeyGen={() => setIsKeyGenOpen(true)}
+                  onOpenKeyGen={() => setLocation("/profile")}
                   onInspectEntry={handleInspectEntryById}
                 />
               </div>
@@ -336,15 +330,6 @@ export function TreasuryView({
               </div>
             )}
 
-            {safeCurrentTab === "keys" && canSign && (
-              <div>
-                <MyKeysPane
-                  organizationId={effectiveOrgId}
-                  onOpenKeyGen={() => setIsKeyGenOpen(true)}
-                />
-              </div>
-            )}
-
             {safeCurrentTab === "admin" && canAdmin && (
               <div>
                 <AdminPane
@@ -374,7 +359,6 @@ export function TreasuryView({
             prefillDuesEventId={recordPaymentPrefill?.duesEventId}
             prefillPeriodCount={recordPaymentPrefill?.periodCount ?? 1}
             prefillReceiptCode={recordPaymentPrefill?.receiptCode ?? null}
-            onOpenKeyGen={() => setIsKeyGenOpen(true)}
           />
 
           <CreateDueEventModal
@@ -385,16 +369,6 @@ export function TreasuryView({
             onOpenDuesTab={() => {
               handleSelectTab("dues");
               setLocation("/treasury/dues");
-            }}
-          />
-
-          <GenerateKeyModal
-            isOpen={isKeyGenOpen}
-            onClose={() => setIsKeyGenOpen(false)}
-            organizationId={effectiveOrgId}
-            onSuccess={() => {
-              handleSelectTab("keys");
-              setLocation("/treasury/keys");
             }}
           />
         </>

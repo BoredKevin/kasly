@@ -15,7 +15,6 @@ import {
   Shield,
   Link as LinkIcon,
   User,
-  KeyRound,
   ShieldCheck,
   FileCode,
   ChevronRight,
@@ -163,24 +162,6 @@ export function MoreSheet({ isOpen, onClose }: MoreSheetProps) {
                   <div className="flex items-center gap-2.5">
                     <Users className="w-4 h-4 text-primary" />
                     <span>{t("treasury.bulkDues.title", "Pencatatan Massal")}</span>
-                  </div>
-                  <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
-                </Link>
-              )}
-
-              {canSign && (
-                <Link
-                  href="/treasury/keys"
-                  onClick={onClose}
-                  className={`flex items-center justify-between p-2.5 min-h-[44px] rounded-[var(--fintech-radius-sm)] text-xs font-medium transition-colors cursor-pointer ${
-                    location === "/treasury/keys"
-                      ? "bg-primary/10 text-primary"
-                      : "text-foreground hover:bg-muted/50"
-                  }`}
-                >
-                  <div className="flex items-center gap-2.5">
-                    <KeyRound className="w-4 h-4 text-primary" />
-                    <span>{t("nav.myKeys")}</span>
                   </div>
                   <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/60" />
                 </Link>

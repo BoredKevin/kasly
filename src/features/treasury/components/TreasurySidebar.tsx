@@ -6,7 +6,6 @@ import { Id } from "../../../../convex/_generated/dataModel";
 import {
   Landmark,
   ScrollText,
-  KeyRound,
   ShieldCheck,
   PenLine,
   CalendarDays,
@@ -16,7 +15,7 @@ import {
 } from "lucide-react";
 import { StatusPill } from "../../../ui";
 
-export type TreasuryTab = "overview" | "ledger" | "dues" | "invoices" | "receipts" | "keys" | "admin" | "bulk-dues";
+export type TreasuryTab = "overview" | "ledger" | "dues" | "invoices" | "receipts" | "admin" | "bulk-dues";
 
 interface TreasurySidebarProps {
   activeTab?: TreasuryTab;
@@ -49,7 +48,6 @@ export function TreasurySidebar({
     if (loc === "/treasury/dues") return "dues";
     if (loc === "/treasury/invoices") return "invoices";
     if (loc === "/treasury/receipts") return "receipts";
-    if (loc === "/treasury/keys") return "keys";
     if (loc === "/treasury/admin") return "admin";
     if (loc === "/treasury/bulk-dues" || loc === "/treasury/dues/bulk") return "bulk-dues";
     return "overview";
@@ -237,30 +235,6 @@ export function TreasurySidebar({
                   <Users className="w-4 h-4" />
                 </div>
                 <span className="text-xs">Bulk Dues</span>
-              </div>
-            </Link>
-
-            {/* My Keys */}
-            <Link
-              href="/treasury/keys"
-              onClick={() => handleTabClick("keys")}
-              className={`w-full p-2.5 flex items-center justify-between rounded-[var(--fintech-radius-md)] border transition-all text-left cursor-pointer ${
-                currentActiveTab === "keys"
-                  ? "bg-primary/10 border-primary/40 text-primary font-semibold shadow-xs"
-                  : "bg-muted/15 border-border/50 text-muted-foreground hover:text-foreground hover:border-border hover:bg-muted/30"
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <div
-                  className={`p-1.5 rounded-[var(--fintech-radius-sm)] border ${
-                    currentActiveTab === "keys"
-                      ? "bg-primary/20 border-primary/40 text-primary"
-                      : "bg-muted/40 border-border/60 text-muted-foreground"
-                  }`}
-                >
-                  <KeyRound className="w-4 h-4" />
-                </div>
-                <span className="text-xs">{t("nav.myKeys")}</span>
               </div>
             </Link>
 
