@@ -1,23 +1,53 @@
-import { useEffect } from "react";
+import { useEffect, lazy, Suspense } from "react";
 import { useConvexAuth } from "convex/react";
 import { Route, Switch, Redirect, useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import { Layout } from "./components/layout";
-import {
-  SignInForm,
-  ClaimRegistrationView,
-  ResetPasswordPage,
-  getSafeRedirectUrl,
-} from "./features/auth";
-import { UserProfileView, OrganizationView } from "./features/profile";
-import {
-  TreasuryView,
-  TreasuryErrorBoundary,
-  SharedEntryPage,
-  InvoicePaymentPage,
-  ReceiptVerificationPage,
-} from "./features/treasury";
+import { SignInForm } from "./features/auth/components/SignInForm";
+import { getSafeRedirectUrl } from "./features/auth/utils/redirectUrl";
+import { TreasuryErrorBoundary } from "./features/treasury/components/TreasuryErrorBoundary";
 import { ConstellationsBackground } from "@boredkevin/ui";
+
+const ClaimRegistrationView = lazy(() =>
+  import("./features/auth/components/ClaimRegistrationView").then((m) => ({
+    default: m.ClaimRegistrationView,
+  }))
+);
+const ResetPasswordPage = lazy(() =>
+  import("./features/auth/components/ResetPasswordPage").then((m) => ({
+    default: m.ResetPasswordPage,
+  }))
+);
+const UserProfileView = lazy(() =>
+  import("./features/profile/components/UserProfileView").then((m) => ({
+    default: m.UserProfileView,
+  }))
+);
+const OrganizationView = lazy(() =>
+  import("./features/profile/components/OrganizationView").then((m) => ({
+    default: m.OrganizationView,
+  }))
+);
+const TreasuryView = lazy(() =>
+  import("./features/treasury/components/TreasuryView").then((m) => ({
+    default: m.TreasuryView,
+  }))
+);
+const SharedEntryPage = lazy(() =>
+  import("./features/treasury/components/SharedEntryPage").then((m) => ({
+    default: m.SharedEntryPage,
+  }))
+);
+const InvoicePaymentPage = lazy(() =>
+  import("./features/treasury/components/InvoicePaymentPage").then((m) => ({
+    default: m.InvoicePaymentPage,
+  }))
+);
+const ReceiptVerificationPage = lazy(() =>
+  import("./features/treasury/receipts/ReceiptVerificationPage").then((m) => ({
+    default: m.ReceiptVerificationPage,
+  }))
+);
 
 const RESERVED_ROOT_PATHS = new Set([
   "",
@@ -234,7 +264,8 @@ export default function App() {
   const { t } = useTranslation();
 
   return (
-    <Switch>
+    <Suspense fallback={<FullScreenLoading />}>
+      <Switch>
       {/* Isolated Standalone Invoice Checkout & Payment Routes (No Workspace Layout contamination) */}
       <Route path="/invoice/:invoiceNumber/pay">
         {(params) => (
@@ -400,6 +431,7 @@ export default function App() {
       <Route>
         <FallbackRoute />
       </Route>
-    </Switch>
+      </Switch>
+    </Suspense>
   );
 }

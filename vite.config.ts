@@ -27,5 +27,55 @@ export default defineConfig({
       "@": fileURLToPath(new URL("./src", import.meta.url)),
     },
   },
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            {
+              name: "vendor-react",
+              test: /node_modules[\\/](react|react-dom|scheduler|wouter)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-convex",
+              test: /node_modules[\\/](convex|@convex-dev|convex-passkey-auth)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-ui",
+              test: /node_modules[\\/](@boredkevin|@radix-ui|lucide-react)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-jspdf",
+              test: /node_modules[\\/](jspdf|jspdf-autotable)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-html2canvas",
+              test: /node_modules[\\/]html2canvas[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-pdf-utils",
+              test: /node_modules[\\/](fflate|canvg|qrcode|dompurify|rgbcolor|stackblur-canvas|svg-pathdata)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor-i18n",
+              test: /node_modules[\\/](i18next|react-i18next|i18next-browser-languagedetector)[\\/]/,
+              priority: 20,
+            },
+            {
+              name: "vendor",
+              test: /node_modules/,
+              priority: 10,
+            },
+          ],
+        },
+      },
+    },
+  },
 });
 
