@@ -219,3 +219,87 @@
 .dark .pay-cta-glow:hover {
   box-shadow: 0 0 26px 0 rgba(255, 255, 255, 0.28), 0 0 10px 0 rgba(255, 255, 255, 0.15);
 }
+
+/* ==========================================================================
+   Receipt Print Engine (#kasly-print-root)
+   ========================================================================== */
+
+.kasly-print-only {
+  display: none;
+}
+
+@media print {
+  @page {
+    margin: 8mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #000000 !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  body > *:not(#kasly-print-root) {
+    display: none !important;
+  }
+
+  #kasly-print-root {
+    display: block !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 0 !important;
+  }
+
+  #kasly-print-root * {
+    color: #000000 !important;
+    border-color: #000000 !important;
+    box-shadow: none !important;
+  }
+
+  .print-card-item {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+
+  .print-layout-a4_4up {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8mm !important;
+  }
+
+  .print-layout-a4_6up {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 5mm !important;
+  }
+
+  .print-layout-a4_single {
+    display: block !important;
+    max-width: 180mm !important;
+    margin: 0 auto !important;
+  }
+
+  .print-layout-thermal_80mm {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 6mm !important;
+    width: 72mm !important;
+    margin: 0 auto !important;
+  }
+
+  .print-layout-thermal_58mm {
+    display: flex !important;
+    flex-direction: column !important;
+    gap: 5mm !important;
+    width: 48mm !important;
+    margin: 0 auto !important;
+  }
+}

@@ -8,6 +8,7 @@ import {
   Lock,
   ExternalLink,
 } from "lucide-react";
+import { QrCodeSvg } from "../receipts/QrCodeSvg";
 
 interface ShareEntryModalProps {
   isOpen: boolean;
@@ -50,10 +51,6 @@ export function ShareEntryModal({
       }
     }
   };
-
-  const qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=220x220&data=${encodeURIComponent(
-    shortUrl
-  )}&margin=10`;
 
   const hasNativeShare =
     typeof navigator !== "undefined" && typeof navigator.share === "function";
@@ -148,11 +145,12 @@ export function ShareEntryModal({
         {/* QR Code Expansion */}
         {showQr && (
           <div className="p-4 bg-white rounded-[var(--fintech-radius-sm)] border border-border/60 flex flex-col items-center justify-center gap-2 animate-in fade-in zoom-in-95 duration-200">
-            <img
-              src={qrImageUrl}
-              alt={`QR Code for entry #${sequenceNumber}`}
-              className="w-44 h-44 rounded-sm"
-              loading="lazy"
+            <QrCodeSvg
+              value={shortUrl}
+              size={176}
+              margin={2}
+              ariaLabel={`QR Code for entry #${sequenceNumber}`}
+              className="rounded-sm"
             />
             <span className="text-[10px] font-mono text-zinc-800 font-semibold text-center select-all">
               {shortUrl}
