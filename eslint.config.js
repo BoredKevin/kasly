@@ -16,6 +16,7 @@ export default defineConfig([
       "tailwind.config.js",
       "vite.config.ts",
       ".agents",
+      ".claude",
     ],
   },
   {
