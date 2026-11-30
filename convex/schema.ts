@@ -136,6 +136,8 @@ export default defineSchema({
     publicKeyJwk: v.string(),
     keyId: v.string(), // SHA-256 fingerprint (first 16 hex chars)
     label: v.optional(v.string()),
+    deviceName: v.optional(v.string()),
+    userAgentSummary: v.optional(v.string()),
     requestedAt: v.number(),
     status: v.string(), // "pending" | "approved" | "rejected"
     reviewedBy: v.optional(v.id("users")),
@@ -153,8 +155,12 @@ export default defineSchema({
     publicKeyJwk: v.string(),
     keyId: v.string(), // SHA-256 fingerprint (first 16 hex chars)
     label: v.optional(v.string()),
+    deviceName: v.optional(v.string()),
+    userAgentSummary: v.optional(v.string()),
     registeredAt: v.number(),
     registeredBy: v.id("users"),
+    expiresAt: v.optional(v.number()),
+    lastUsedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
   })
     .index("by_organizationId", ["organizationId"])

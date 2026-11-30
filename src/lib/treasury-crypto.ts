@@ -7,8 +7,51 @@
  */
 
 const DB_NAME = "kasly-treasury-db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = "treasury-keys";
+const DEVICE_STORE_NAME = "device-keys";
+
+/**
+ * Ensures Web Crypto API is available in a secure context.
+ */
+export function assertWebCryptoAvailable(): void {
+  const isSecure = typeof window !== "undefined" ? window.isSecureContext : true;
+  if (!isSecure || !globalThis.crypto?.subtle) {
+    throw new Error(
+      "Web Crypto API is unavailable. Please use HTTPS or localhost to authorize this device."
+    );
+  }
+}
+
+/**
+ * Detects a friendly device & browser name for display in trusted device lists.
+ */
+export function detectDeviceName(): string {
+  if (typeof navigator === "undefined") return "Unknown Device";
+  const ua = navigator.userAgent || "";
+
+  let browser = "Browser";
+  if (ua.includes("Edg/")) browser = "Edge";
+  else if (ua.includes("OPR/") || ua.includes("Opera")) browser = "Opera";
+  else if (ua.includes("Chrome/") && !ua.includes("Chromium/")) browser = "Chrome";
+  else if (ua.includes("Firefox/")) browser = "Firefox";
+  else if (ua.includes("Safari/") && !ua.includes("Chrome/")) browser = "Safari";
+
+  let os = "Device";
+  if (ua.includes("iPhone")) os = "iPhone";
+  else if (ua.includes("iPad")) os = "iPad";
+  else if (ua.includes("Android")) os = "Android";
+  else if (ua.includes("Mac OS X")) os = "Mac";
+  else if (ua.includes("Windows")) os = "Windows";
+  else if (ua.includes("Linux")) os = "Linux";
+
+  return `${browser} on ${os}`;
+}
+
+export function getUserAgentSummary(): string {
+  if (typeof navigator === "undefined") return "";
+  return (navigator.userAgent || "").slice(0, 160);
+}
 
 /**
  * Deterministically serializes JSON with sorted keys.
@@ -98,13 +141,14 @@ export function bufferToBase64url(buffer: ArrayBuffer | Uint8Array): string {
  * The private key is non-extractable for maximum security against XSS/exfiltration.
  */
 export async function generateTreasurerKeypair(): Promise<CryptoKeyPair> {
+  assertWebCryptoAvailable();
   return await crypto.subtle.generateKey(
     {
       name: "ECDSA",
       namedCurve: "P-256",
     },
     false, // Private key is non-extractable from memory
-    ["sign"]
+    ["sign", "verify"]
   );
 }
 
@@ -164,6 +208,9 @@ function openDatabase(): Promise<IDBDatabase> {
       const db = request.result;
       if (!db.objectStoreNames.contains(STORE_NAME)) {
         db.createObjectStore(STORE_NAME, { keyPath: "keyId" });
+      }
+      if (!db.objectStoreNames.contains(DEVICE_STORE_NAME)) {
+        db.createObjectStore(DEVICE_STORE_NAME, { keyPath: "deviceScope" });
       }
     };
 
@@ -285,5 +332,110 @@ export async function deleteStoredKey(keyId: string): Promise<void> {
           req.error?.message || "Failed to delete keypair from IndexedDB."
         )
       );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// IndexedDB v2 Singleton Device Key Storage (One Device = One Key)
+// ---------------------------------------------------------------------------
+
+export interface StoredDeviceKeyRecord {
+  deviceScope: string; // `${organizationId}:${userId}`
+  keyId: string;
+  publicKey: CryptoKey;
+  privateKey: CryptoKey;
+  publicKeyJwk: string;
+  deviceName: string;
+  createdAt: number;
+}
+
+export function getDeviceScope(organizationId: string, userId: string): string {
+  return `${organizationId}:${userId}`;
+}
+
+export async function storeDeviceKey(
+  organizationId: string,
+  userId: string,
+  record: Omit<StoredDeviceKeyRecord, "deviceScope">
+): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DEVICE_STORE_NAME, "readwrite");
+    const store = tx.objectStore(DEVICE_STORE_NAME);
+    const fullRecord: StoredDeviceKeyRecord = {
+      ...record,
+      deviceScope: getDeviceScope(organizationId, userId),
+    };
+
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction aborted while storing device key."));
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction failed while storing device key."));
+    };
+
+    store.put(fullRecord);
+  });
+}
+
+export async function loadDeviceKey(
+  organizationId: string,
+  userId: string
+): Promise<StoredDeviceKeyRecord | null> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DEVICE_STORE_NAME, "readonly");
+    const store = tx.objectStore(DEVICE_STORE_NAME);
+    let result: StoredDeviceKeyRecord | null = null;
+
+    const req = store.get(getDeviceScope(organizationId, userId));
+    req.onsuccess = () => {
+      result = (req.result as StoredDeviceKeyRecord) || null;
+    };
+
+    tx.oncomplete = () => {
+      db.close();
+      resolve(result);
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction aborted while loading device key."));
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction failed while loading device key."));
+    };
+  });
+}
+
+export async function deleteDeviceKey(
+  organizationId: string,
+  userId: string
+): Promise<void> {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(DEVICE_STORE_NAME, "readwrite");
+    const store = tx.objectStore(DEVICE_STORE_NAME);
+
+    tx.oncomplete = () => {
+      db.close();
+      resolve();
+    };
+    tx.onabort = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction aborted while deleting device key."));
+    };
+    tx.onerror = () => {
+      db.close();
+      reject(new Error(tx.error?.message || "IndexedDB transaction failed while deleting device key."));
+    };
+
+    store.delete(getDeviceScope(organizationId, userId));
   });
 }

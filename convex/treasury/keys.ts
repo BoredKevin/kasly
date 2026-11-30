@@ -4,6 +4,108 @@ import { requirePermission } from "../authz";
 import { PERMISSIONS } from "../permissions";
 import { computeKeyIdFromJwk, importEcdsaPublicKey } from "./helpers";
 
+const DEFAULT_EXPIRY_DAYS = 90;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+/**
+ * Initiates a zero-trust device key registration request for a treasurer's browser-generated public key.
+ * Owners and treasury admins can auto-approve their own device with a 90-day default expiry.
+ */
+export const requestDeviceRegistration = mutation({
+  args: {
+    organizationId: v.id("organizations"),
+    publicKeyJwk: v.string(),
+    deviceName: v.optional(v.string()),
+    userAgentSummary: v.optional(v.string()),
+    autoApproveIfAdmin: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    keyId: v.string(),
+    status: v.union(v.literal("approved"), v.literal("pending")),
+  }),
+  handler: async (ctx, args) => {
+    const { user, organization, permissions } = await requirePermission(
+      ctx,
+      args.organizationId,
+      PERMISSIONS.SIGN_TREASURY
+    );
+
+    try {
+      await importEcdsaPublicKey(args.publicKeyJwk);
+    } catch (e: unknown) {
+      const msg = e instanceof Error ? e.message : "Failed to parse ECDSA P-256 key";
+      throw new Error(`Invalid public key: ${msg}`);
+    }
+
+    const keyId = await computeKeyIdFromJwk(args.publicKeyJwk);
+
+    const existingActiveKey = await ctx.db
+      .query("treasurerKeys")
+      .withIndex("by_organizationId_and_keyId", (q) =>
+        q.eq("organizationId", args.organizationId).eq("keyId", keyId)
+      )
+      .first();
+
+    if (existingActiveKey) {
+      if (!existingActiveKey.revokedAt) {
+        throw new Error("This device key is already registered and active for this organization.");
+      } else {
+        throw new Error("This device key was previously revoked and cannot be re-registered.");
+      }
+    }
+
+    const existingPending = await ctx.db
+      .query("pendingKeys")
+      .withIndex("by_organizationId_and_keyId", (q) =>
+        q.eq("organizationId", args.organizationId).eq("keyId", keyId)
+      )
+      .first();
+
+    if (existingPending && existingPending.status === "pending") {
+      throw new Error("A pending registration request already exists for this device key.");
+    }
+
+    const now = Date.now();
+    const cleanDeviceName = args.deviceName?.trim() || undefined;
+    const cleanUa = args.userAgentSummary?.trim() || undefined;
+    const isAdmin =
+      organization.ownerId === user._id ||
+      permissions.has(PERMISSIONS.ADMINISTRATOR) ||
+      permissions.has(PERMISSIONS.MANAGE_TREASURY);
+
+    if (args.autoApproveIfAdmin && isAdmin) {
+      await ctx.db.insert("treasurerKeys", {
+        organizationId: args.organizationId,
+        userId: user._id,
+        publicKeyJwk: args.publicKeyJwk,
+        keyId,
+        label: cleanDeviceName,
+        deviceName: cleanDeviceName,
+        userAgentSummary: cleanUa,
+        registeredAt: now,
+        registeredBy: user._id,
+        expiresAt: now + DEFAULT_EXPIRY_DAYS * MS_PER_DAY,
+      });
+
+      return { keyId, status: "approved" as const };
+    }
+
+    await ctx.db.insert("pendingKeys", {
+      organizationId: args.organizationId,
+      userId: user._id,
+      publicKeyJwk: args.publicKeyJwk,
+      keyId,
+      label: cleanDeviceName,
+      deviceName: cleanDeviceName,
+      userAgentSummary: cleanUa,
+      requestedAt: now,
+      status: "pending",
+    });
+
+    return { keyId, status: "pending" as const };
+  },
+});
+
 /**
  * Initiates a zero-trust key registration request for a treasurer's browser-generated public key.
  * Places the key into a pending state awaiting administrator approval.
@@ -91,6 +193,8 @@ export const listPendingKeys = query({
       keyId: v.string(),
       publicKeyJwk: v.string(),
       label: v.optional(v.string()),
+      deviceName: v.optional(v.string()),
+      userAgentSummary: v.optional(v.string()),
       requestedAt: v.number(),
       status: v.string(),
     })
@@ -122,6 +226,8 @@ export const listPendingKeys = query({
           keyId: item.keyId,
           publicKeyJwk: item.publicKeyJwk,
           label: item.label,
+          deviceName: item.deviceName,
+          userAgentSummary: item.userAgentSummary,
           requestedAt: item.requestedAt,
           status: item.status,
         };
@@ -138,6 +244,7 @@ export const listPendingKeys = query({
 export const approveKey = mutation({
   args: {
     pendingKeyId: v.id("pendingKeys"),
+    expiryDays: v.optional(v.union(v.number(), v.null())),
   },
   returns: v.string(), // Returns keyId
   handler: async (ctx, args) => {
@@ -156,12 +263,19 @@ export const approveKey = mutation({
       throw new Error(`Cannot approve request: Current status is '${pendingKey.status}'.`);
     }
 
+    const now = Date.now();
+
     // Mark pending request as approved
     await ctx.db.patch("pendingKeys", args.pendingKeyId, {
       status: "approved",
       reviewedBy: user._id,
-      reviewedAt: Date.now(),
+      reviewedAt: now,
     });
+
+    const expiresAt =
+      args.expiryDays === null
+        ? undefined
+        : now + (args.expiryDays ?? DEFAULT_EXPIRY_DAYS) * MS_PER_DAY;
 
     // Add to trusted treasurer keys table
     await ctx.db.insert("treasurerKeys", {
@@ -170,11 +284,54 @@ export const approveKey = mutation({
       publicKeyJwk: pendingKey.publicKeyJwk,
       keyId: pendingKey.keyId,
       label: pendingKey.label,
-      registeredAt: Date.now(),
+      deviceName: pendingKey.deviceName,
+      userAgentSummary: pendingKey.userAgentSummary,
+      registeredAt: now,
       registeredBy: user._id,
+      expiresAt,
     });
 
     return pendingKey.keyId;
+  },
+});
+
+/**
+ * Extends or removes the expiry of an active treasurer device key.
+ */
+export const extendKeyExpiry = mutation({
+  args: {
+    treasurerKeyId: v.id("treasurerKeys"),
+    expiryDays: v.union(v.number(), v.null()),
+  },
+  returns: v.object({
+    expiresAt: v.optional(v.number()),
+  }),
+  handler: async (ctx, args) => {
+    const key = await ctx.db.get("treasurerKeys", args.treasurerKeyId);
+    if (!key) {
+      throw new Error("Treasurer key not found.");
+    }
+
+    await requirePermission(
+      ctx,
+      key.organizationId,
+      PERMISSIONS.MANAGE_TREASURY
+    );
+
+    if (key.revokedAt) {
+      throw new Error("Cannot extend expiry of a revoked key.");
+    }
+
+    const expiresAt =
+      args.expiryDays === null
+        ? undefined
+        : Date.now() + args.expiryDays * MS_PER_DAY;
+
+    await ctx.db.patch("treasurerKeys", args.treasurerKeyId, {
+      expiresAt,
+    });
+
+    return { expiresAt };
   },
 });
 
@@ -263,9 +420,13 @@ export const listActiveKeys = query({
       keyId: v.string(),
       publicKeyJwk: v.string(),
       label: v.optional(v.string()),
+      deviceName: v.optional(v.string()),
+      userAgentSummary: v.optional(v.string()),
       registeredAt: v.number(),
       registeredBy: v.id("users"),
       registeredByName: v.optional(v.string()),
+      expiresAt: v.optional(v.number()),
+      lastUsedAt: v.optional(v.number()),
       revokedAt: v.optional(v.number()),
       isRevoked: v.boolean(),
     })
@@ -298,9 +459,13 @@ export const listActiveKeys = query({
           keyId: k.keyId,
           publicKeyJwk: k.publicKeyJwk,
           label: k.label,
+          deviceName: k.deviceName,
+          userAgentSummary: k.userAgentSummary,
           registeredAt: k.registeredAt,
           registeredBy: k.registeredBy,
           registeredByName: regUser?.name,
+          expiresAt: k.expiresAt,
+          lastUsedAt: k.lastUsedAt,
           revokedAt: k.revokedAt,
           isRevoked: k.revokedAt !== undefined,
         };
@@ -358,5 +523,120 @@ export const getMyKeys = query({
       revokedAt: k.revokedAt,
       isRevoked: k.revokedAt !== undefined,
     }));
+  },
+});
+
+const deviceRecordValidator = v.object({
+  _id: v.id("treasurerKeys"),
+  keyId: v.string(),
+  deviceName: v.optional(v.string()),
+  userAgentSummary: v.optional(v.string()),
+  label: v.optional(v.string()),
+  registeredAt: v.number(),
+  expiresAt: v.optional(v.number()),
+  lastUsedAt: v.optional(v.number()),
+  revokedAt: v.optional(v.number()),
+});
+
+const pendingDeviceValidator = v.object({
+  _id: v.id("pendingKeys"),
+  keyId: v.string(),
+  deviceName: v.optional(v.string()),
+  userAgentSummary: v.optional(v.string()),
+  label: v.optional(v.string()),
+  requestedAt: v.number(),
+});
+
+/**
+ * Returns the current user's device signing status and their registered/pending devices.
+ */
+export const getMyDeviceStatus = query({
+  args: {
+    organizationId: v.id("organizations"),
+    currentKeyId: v.optional(v.string()),
+  },
+  returns: v.object({
+    status: v.union(
+      v.literal("ready"),
+      v.literal("pending"),
+      v.literal("expired"),
+      v.literal("revoked"),
+      v.literal("unregistered")
+    ),
+    currentDevice: v.optional(deviceRecordValidator),
+    devices: v.array(deviceRecordValidator),
+    pendingDevices: v.array(pendingDeviceValidator),
+  }),
+  handler: async (ctx, args) => {
+    const { user } = await requirePermission(
+      ctx,
+      args.organizationId,
+      PERMISSIONS.SIGN_TREASURY
+    );
+
+    const keys = await ctx.db
+      .query("treasurerKeys")
+      .withIndex("by_organizationId_and_userId", (q) =>
+        q.eq("organizationId", args.organizationId).eq("userId", user._id)
+      )
+      .take(100);
+
+    const pendingAll = await ctx.db
+      .query("pendingKeys")
+      .withIndex("by_organizationId_and_status", (q) =>
+        q.eq("organizationId", args.organizationId).eq("status", "pending")
+      )
+      .take(100);
+
+    const myPending = pendingAll
+      .filter((p) => p.userId === user._id)
+      .map((p) => ({
+        _id: p._id,
+        keyId: p.keyId,
+        deviceName: p.deviceName,
+        userAgentSummary: p.userAgentSummary,
+        label: p.label,
+        requestedAt: p.requestedAt,
+      }));
+
+    const devices = keys.map((k) => ({
+      _id: k._id,
+      keyId: k.keyId,
+      deviceName: k.deviceName,
+      userAgentSummary: k.userAgentSummary,
+      label: k.label,
+      registeredAt: k.registeredAt,
+      expiresAt: k.expiresAt,
+      lastUsedAt: k.lastUsedAt,
+      revokedAt: k.revokedAt,
+    }));
+
+    let status: "ready" | "pending" | "expired" | "revoked" | "unregistered" = "unregistered";
+    let currentDevice: (typeof devices)[number] | undefined = undefined;
+
+    if (args.currentKeyId) {
+      const matched = devices.find((d) => d.keyId === args.currentKeyId);
+      if (matched) {
+        currentDevice = matched;
+        if (matched.revokedAt !== undefined) {
+          status = "revoked";
+        } else if (matched.expiresAt !== undefined && matched.expiresAt < Date.now()) {
+          status = "expired";
+        } else {
+          status = "ready";
+        }
+      } else if (myPending.some((p) => p.keyId === args.currentKeyId)) {
+        status = "pending";
+      }
+    } else if (myPending.length > 0) {
+      status = "pending";
+    }
+
+    return {
+      status,
+      currentDevice,
+      devices,
+      pendingDevices: myPending,
+    };
   },
 });

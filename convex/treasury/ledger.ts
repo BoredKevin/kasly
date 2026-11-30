@@ -156,6 +156,10 @@ export async function executeCommit(
     throw new Error(`Signing key '${args.keyId}' has been revoked and cannot be used for new transactions.`);
   }
 
+  if (key.expiresAt !== undefined && key.expiresAt < Date.now()) {
+    throw new Error(`Signing key '${args.keyId}' has expired. Please re-authorize this device or ask an admin to extend its expiry.`);
+  }
+
   if (key.userId !== user._id) {
     throw new Error("Non-repudiation violation: Signing key does not belong to the authenticated user.");
   }
@@ -264,6 +268,10 @@ export async function executeCommit(
     transferId: args.transferId,
     entryType: args.entryType,
     duesEventId: args.duesEventId,
+  });
+
+  await ctx.db.patch("treasurerKeys", key._id, {
+    lastUsedAt: timestamp,
   });
 
   // 7. Auto-checkpointing every 50 entries
