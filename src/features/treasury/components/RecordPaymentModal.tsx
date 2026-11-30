@@ -26,11 +26,12 @@ interface RecordPaymentModalProps {
   prefillUserId?: Id<"users"> | null;
   prefillDuesEventId?: Id<"duesEvents"> | null;
   prefillPeriodCount?: number;
+  prefillReceiptCode?: string | null;
   onSuccess?: () => void;
   onOpenKeyGen?: () => void;
 }
 
-const HOLD_DURATION_MS = 3000;
+const HOLD_DURATION_MS = 1500;
 
 function formatPeriodsRange(periods: Array<{ periodLabel: string }>): string {
   if (periods.length === 0) return "";
@@ -50,6 +51,7 @@ export function RecordPaymentModal({
   prefillUserId = null,
   prefillDuesEventId: _prefillDuesEventId = null,
   prefillPeriodCount = 1,
+  prefillReceiptCode = null,
   onSuccess,
   onOpenKeyGen,
 }: RecordPaymentModalProps) {
@@ -111,6 +113,21 @@ export function RecordPaymentModal({
 
   // Derived effective fund and key IDs
   const selectedFundId = selectedFundIdState ?? defaultFundId ?? funds?.[0]?._id ?? null;
+
+  // Physical receipt code linking
+  const [receiptCode, setReceiptCode] = useState<string>(prefillReceiptCode ?? "");
+  const unrecordedReceipts = useQuery(
+    api.treasury.receipts.listReceipts,
+    isOpen && selectedFundId
+      ? { organizationId, fundId: selectedFundId, status: "unrecorded", limit: 30 }
+      : "skip"
+  );
+
+  useEffect(() => {
+    if (isOpen) {
+      setReceiptCode(prefillReceiptCode ?? "");
+    }
+  }, [isOpen, prefillReceiptCode]);
 
   // Manual payment state
   const [direction, setDirection] = useState<"credit" | "debit">("credit");
@@ -253,10 +270,12 @@ export function RecordPaymentModal({
           memo: memo.trim(),
           keyId: selectedKeyId,
           signature,
+          receiptCode: receiptCode.trim() || undefined,
         });
 
         setAmountInput("");
         setMemo("");
+        setReceiptCode("");
       } else {
         // DUES PAYMENT MODE
         if (!duesUserId) {
@@ -294,7 +313,9 @@ export function RecordPaymentModal({
           previousHash,
           signature,
           memo: finalDuesMemo,
+          receiptCode: receiptCode.trim() || undefined,
         });
+        setReceiptCode("");
       }
 
       onSuccess?.();
@@ -325,6 +346,9 @@ export function RecordPaymentModal({
 
       if (progress >= 1) {
         stopHold();
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          navigator.vibrate(50);
+        }
         void executeCommit();
       } else {
         holdTimerRef.current = requestAnimationFrame(update);
@@ -514,6 +538,62 @@ export function RecordPaymentModal({
                 onCustomMemoChange={setCustomDuesMemo}
               />
             )}
+
+            {/* Optional Physical Receipt Code Link */}
+            <div className="space-y-1.5 pt-1">
+              <label className="text-xs font-medium text-muted-foreground flex items-center justify-between">
+                <span>
+                  {t(
+                    "treasury.receipts.linkPhysicalCode",
+                    "Link Physical Receipt Code (Optional)"
+                  )}
+                </span>
+                {unrecordedReceipts && unrecordedReceipts.length > 0 && (
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    {unrecordedReceipts.length}{" "}
+                    {t("treasury.receipts.availableSlips", "available")}
+                  </span>
+                )}
+              </label>
+              <div className="flex flex-col sm:flex-row gap-2">
+                <input
+                  type="text"
+                  value={receiptCode}
+                  onChange={(e) => setReceiptCode(e.target.value.toUpperCase())}
+                  placeholder="KSL-XXXXXX"
+                  disabled={isSigning}
+                  className="flex-1 min-h-[44px] sm:min-h-9 px-3 py-2 text-base sm:text-xs font-mono uppercase bg-background border border-border rounded-[var(--fintech-radius-sm)] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                />
+                {unrecordedReceipts && unrecordedReceipts.length > 0 && (
+                  <select
+                    value={
+                      unrecordedReceipts.some((r) => r.code === receiptCode)
+                        ? receiptCode
+                        : ""
+                    }
+                    onChange={(e) => {
+                      if (e.target.value) setReceiptCode(e.target.value);
+                    }}
+                    disabled={isSigning}
+                    aria-label={t(
+                      "treasury.receipts.selectUnrecordedSlip",
+                      "Select unrecorded slip"
+                    )}
+                    className="sm:w-44 min-h-[44px] sm:min-h-9 px-2.5 py-2 text-base sm:text-xs font-mono bg-background border border-border rounded-[var(--fintech-radius-sm)] text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                  >
+                    <option value="">
+                      {t("treasury.receipts.pickSlip", "Pick a slip...")}
+                    </option>
+                    {unrecordedReceipts.map((r) => (
+                      <option key={r._id} value={r.code}>
+                        {r.code}
+                        {r.label ? ` (${r.label})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                )}
+              </div>
+            </div>
 
             {/* Advanced Options Toggle */}
             <AdvancedSigningOptions

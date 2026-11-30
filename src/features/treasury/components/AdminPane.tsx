@@ -11,10 +11,7 @@ import {
 } from "@boredkevin/ui";
 import { Panel } from "../../../ui";
 import {
-  Check,
   Users,
-  Globe,
-  Lock,
 } from "lucide-react";
 import { PreRegistrationAdminModal } from "./PreRegistrationAdminModal";
 import { PaymentGatewayCard } from "./PaymentGatewayCard";
@@ -22,6 +19,7 @@ import { PendingKeyApprovalsSection } from "./admin/PendingKeyApprovalsSection";
 import { ActiveTrustedKeysSection } from "./admin/ActiveTrustedKeysSection";
 import { FundManagementSection } from "./admin/FundManagementSection";
 import { DuesScheduleSection } from "./admin/DuesScheduleSection";
+import { ReceiptSettingsSection } from "../receipts/ReceiptSettingsSection";
 
 interface AdminPaneProps {
   organizationId: Id<"organizations">;
@@ -34,9 +32,9 @@ export function AdminPane({ organizationId, activeFundId, onOpenCreateFund }: Ad
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPreRegModalOpen, setIsPreRegModalOpen] = useState(false);
-
-  const appSettings = useQuery(api.appSettings.get);
-  const togglePublicReceipts = useMutation(api.appSettings.togglePublicLedgerReceipts);
+  const [mobileSection, setMobileSection] = useState<
+    "all" | "gateway" | "keys" | "funds" | "dues" | "receipts" | "roster"
+  >("all");
 
   const pendingKeys = useQuery(api.treasury.keys.listPendingKeys, { organizationId });
   const activeKeys = useQuery(api.treasury.keys.listActiveKeys, { organizationId });
@@ -108,8 +106,41 @@ export function AdminPane({ organizationId, activeFundId, onOpenCreateFund }: Ad
     }
   };
 
+  const showSection = (section: Exclude<typeof mobileSection, "all">) =>
+    mobileSection === "all" || mobileSection === section;
+
   return (
     <div className="space-y-6">
+      {/* Mobile Horizontal Section Tabs */}
+      <div className="md:hidden -mx-4 px-4 overflow-x-auto no-scrollbar">
+        <div className="flex items-center gap-1.5 w-max pb-1">
+          {(
+            [
+              { id: "all", label: t("common.all", "All") },
+              { id: "receipts", label: t("nav.receipts", "Receipts") },
+              { id: "keys", label: t("treasury.admin.tabKeys", "Keys") },
+              { id: "funds", label: t("treasury.admin.tabFunds", "Funds") },
+              { id: "dues", label: t("treasury.admin.tabDues", "Dues") },
+              { id: "gateway", label: t("treasury.admin.tabGateway", "Gateway") },
+              { id: "roster", label: t("treasury.admin.tabRoster", "Roster") },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => setMobileSection(tab.id)}
+              className={`px-3 py-2 min-h-[44px] text-xs font-medium rounded-[var(--fintech-radius-sm)] border whitespace-nowrap transition-colors cursor-pointer ${
+                mobileSection === tab.id
+                  ? "bg-primary text-primary-foreground border-primary"
+                  : "bg-secondary/30 text-muted-foreground border-border"
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {error && (
         <div className="p-3 bg-destructive/15 border border-destructive/40 text-destructive-foreground text-xs font-mono">
           {error}
@@ -117,85 +148,53 @@ export function AdminPane({ organizationId, activeFundId, onOpenCreateFund }: Ad
       )}
 
       {/* Payment Gateway Configuration */}
-      <PaymentGatewayCard organizationId={organizationId} />
+      <div className={showSection("gateway") ? "block" : "hidden md:block"}>
+        <PaymentGatewayCard organizationId={organizationId} />
+      </div>
 
-      {/* Section 1: Pending Key Approvals */}
-      <PendingKeyApprovalsSection
-        pendingKeys={pendingKeys}
-        processingId={processingId}
-        onApproveKey={handleApproveKey}
-        onRejectKey={handleRejectKey}
-      />
+      {/* Section 1 & 2: Keys */}
+      <div className={showSection("keys") ? "space-y-6" : "hidden md:block md:space-y-6"}>
+        <PendingKeyApprovalsSection
+          pendingKeys={pendingKeys}
+          processingId={processingId}
+          onApproveKey={handleApproveKey}
+          onRejectKey={handleRejectKey}
+        />
 
-      {/* Section 2: Active Trusted Keys */}
-      <ActiveTrustedKeysSection
-        activeKeys={activeKeys}
-        processingId={processingId}
-        onRevokeKey={handleRevokeKey}
-      />
+        <ActiveTrustedKeysSection
+          activeKeys={activeKeys}
+          processingId={processingId}
+          onRevokeKey={handleRevokeKey}
+        />
+      </div>
 
       {/* Section 3: Fund Management */}
-      <FundManagementSection
-        funds={funds}
-        processingId={processingId}
-        onOpenCreateFund={onOpenCreateFund}
-        onArchiveFund={handleArchiveFund}
-        onUnarchiveFund={handleUnarchiveFund}
-      />
+      <div className={showSection("funds") ? "block" : "hidden md:block"}>
+        <FundManagementSection
+          funds={funds}
+          processingId={processingId}
+          onOpenCreateFund={onOpenCreateFund}
+          onArchiveFund={handleArchiveFund}
+          onUnarchiveFund={handleUnarchiveFund}
+        />
+      </div>
 
       {/* Section 4: Automated Dues Schedule Configuration */}
-      <DuesScheduleSection
-        organizationId={organizationId}
-        funds={funds}
-        initialFundId={activeFundId}
-      />
+      <div className={showSection("dues") ? "block" : "hidden md:block"}>
+        <DuesScheduleSection
+          organizationId={organizationId}
+          funds={funds}
+          initialFundId={activeFundId}
+        />
+      </div>
 
-      {/* Section 5: Public Transaction Proof Links Setting */}
-      <Panel className="shadow-lg">
-        <CardHeader className="pb-4 border-b border-border/80">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-2.5">
-              <div className="p-1.5 bg-primary/10 border border-primary/20 text-primary">
-                <Globe className="w-5 h-5" />
-              </div>
-              <div>
-                <CardTitle className="text-base font-semibold">
-                  {t("treasury.admin.enablePublicReceipts")}
-                </CardTitle>
-                <CardDescription className="text-xs">
-                  {t("treasury.admin.enablePublicReceiptsDesc")}
-                </CardDescription>
-              </div>
-            </div>
-
-            <Button
-              type="button"
-              variant={appSettings?.enablePublicLedgerReceipts !== false ? "default" : "outline"}
-              size="sm"
-              chamfer="none"
-              onClick={async () => {
-                const current = appSettings?.enablePublicLedgerReceipts !== false;
-                await togglePublicReceipts({ enabled: !current });
-              }}
-              className="text-xs flex items-center gap-1.5 cursor-pointer self-start sm:self-auto shrink-0 font-mono"
-            >
-              {appSettings?.enablePublicLedgerReceipts !== false ? (
-                <>
-                  <Check className="w-3.5 h-3.5" />
-                  <span>Enabled (Public)</span>
-                </>
-              ) : (
-                <>
-                  <Lock className="w-3.5 h-3.5" />
-                  <span>Disabled (Restricted)</span>
-                </>
-              )}
-            </Button>
-          </div>
-        </CardHeader>
-      </Panel>
+      {/* Section 5: Organization Receipts & Public Verification */}
+      <div className={showSection("receipts") ? "block" : "hidden md:block"}>
+        <ReceiptSettingsSection organizationId={organizationId} />
+      </div>
 
       {/* Section 6: Pre-Registered Student Roster & Settings */}
+      <div className={showSection("roster") ? "block" : "hidden md:block"}>
       <Panel className="shadow-lg">
         <CardHeader className="pb-4 border-b border-border/80">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -227,6 +226,7 @@ export function AdminPane({ organizationId, activeFundId, onOpenCreateFund }: Ad
           </div>
         </CardHeader>
       </Panel>
+      </div>
 
       {/* Pre-Registration Admin Modal */}
       <PreRegistrationAdminModal

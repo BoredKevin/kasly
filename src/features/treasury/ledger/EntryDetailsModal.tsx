@@ -1,12 +1,15 @@
 import { useState } from "react";
 import { useLocation, Link } from "wouter";
+import { useMutation } from "convex/react";
 import { useTranslation } from "react-i18next";
+import { api } from "../../../../convex/_generated/api";
 import { LedgerEntryItem } from "../types/ledger";
 import { parseRevertMemo, findTargetEntry, findReversalForEntry } from "../lib/revertUtils";
 import { Button } from "@boredkevin/ui";
 import { ResponsiveDialog } from "../../../ui";
 import { useFormat } from "../../../hooks/useFormat";
 import { ProofSheet } from "./ProofSheet";
+import { PrintReceiptsModal } from "../receipts/PrintReceiptsModal";
 import {
   ShieldCheck,
   RotateCcw,
@@ -14,6 +17,7 @@ import {
   ArrowRight,
   Calendar,
   Layers,
+  Printer,
 } from "lucide-react";
 
 export interface EntryDetailsModalProps {
@@ -41,6 +45,9 @@ export function EntryDetailsModal({
   const { money: formatMoney } = useFormat();
   const [, setLocation] = useLocation();
   const [isProofOpen, setIsProofOpen] = useState(false);
+  const [printCode, setPrintCode] = useState<string | null>(null);
+  const [isPrinting, setIsPrinting] = useState(false);
+  const getOrCreateReceipt = useMutation(api.treasury.receipts.getOrCreateForLedgerEntry);
 
   if (!isOpen || !entry) return null;
 
@@ -188,16 +195,37 @@ export function EntryDetailsModal({
 
           {/* Footer */}
           <div className="pt-3 border-t border-border/60 flex flex-wrap items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                chamfer="none"
+                disabled={isPrinting}
+                onClick={async () => {
+                  setIsPrinting(true);
+                  try {
+                    const res = await getOrCreateReceipt({ ledgerEntryId: entry._id });
+                    setPrintCode(res.code);
+                  } finally {
+                    setIsPrinting(false);
+                  }
+                }}
+                className="min-h-[44px] sm:min-h-8 text-xs cursor-pointer flex items-center gap-1.5"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span>{t("treasury.receipts.printReceipt", "Print Receipt")}</span>
+              </Button>
+
               <Button
                 asChild
                 variant="outline"
                 size="sm"
                 chamfer="none"
-                className="h-8 text-xs cursor-pointer"
+                className="min-h-[44px] sm:min-h-8 text-xs cursor-pointer"
               >
                 <Link href={`/tx/${entry.entryHash}`}>
-                  <span>Direct URL</span>
+                  <span>{t("treasury.ledger.directUrl", "Direct URL")}</span>
                 </Link>
               </Button>
 
@@ -240,6 +268,30 @@ export function EntryDetailsModal({
         entry={entry}
         currency={currency}
       />
+
+      {printCode && (
+        <PrintReceiptsModal
+          isOpen={Boolean(printCode)}
+          onClose={() => setPrintCode(null)}
+          items={[
+            {
+              kind: "recorded",
+              code: printCode,
+              entryHash: entry.entryHash,
+              sequenceNumber: entry.sequenceNumber,
+              organizationName: "Kasly",
+              fundName,
+              currency,
+              amount: entry.amount,
+              direction: entry.direction,
+              memo: entry.memo,
+              timestamp: entry.timestamp,
+              signerName: entry.signerName,
+              isReversed: Boolean(compensatingEntry),
+            },
+          ]}
+        />
+      )}
     </>
   );
 }

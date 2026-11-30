@@ -31,9 +31,13 @@ import {
   AlertTriangle,
   AlertCircle,
   FileQuestion,
+  Printer,
+  ChevronDown,
+  ChevronUp,
 } from "lucide-react";
 import { ShareEntryModal } from "./ShareEntryModal";
 import { RevertEntryModal, TargetLedgerEntry } from "./RevertEntryModal";
+import { PrintReceiptsModal } from "../receipts/PrintReceiptsModal";
 import {
   parseRevertMemo,
   findReversalForEntry,
@@ -53,6 +57,8 @@ export function SharedEntryPage({
   const [, setLocation] = useLocation();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
+  const [isPrintOpen, setIsPrintOpen] = useState(false);
+  const [showCryptoProof, setShowCryptoProof] = useState(false);
   const [selectedEntryForRevert, setSelectedEntryForRevert] = useState<TargetLedgerEntry | null>(null);
 
   const entryResult = useQuery(api.treasury.ledger.getPublicEntry, {
@@ -324,6 +330,19 @@ export function SharedEntryPage({
                 variant="outline"
                 size="sm"
                 chamfer="none"
+                onClick={() => setIsPrintOpen(true)}
+                className="h-8 px-2.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer"
+                title={t("treasury.receipts.printReceipt", "Print Receipt")}
+              >
+                <Printer className="w-3.5 h-3.5" />
+                <span className="hidden sm:inline">{t("treasury.receipts.printAction", "Print")}</span>
+              </Button>
+
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                chamfer="none"
                 onClick={() => setIsShareModalOpen(true)}
                 className="h-8 px-2.5 text-xs font-mono flex items-center gap-1.5 cursor-pointer bg-primary/10 border-primary/30 text-primary hover:bg-primary/20 hover:text-primary transition-colors"
                 title={t("treasury.ledger.shareEntry")}
@@ -492,8 +511,28 @@ export function SharedEntryPage({
             </div>
           </div>
 
-          {/* Cryptographic SHA-256 Hashes */}
-          <div className="space-y-2.5">
+          {/* Collapsible Cryptographic Proof Accordion */}
+          <div className="border-t border-border/60 pt-3">
+            <button
+              type="button"
+              onClick={() => setShowCryptoProof((prev) => !prev)}
+              className="w-full min-h-[44px] sm:min-h-8 flex items-center justify-between text-xs font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+            >
+              <span className="flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-primary" />
+                <span>{t("treasury.receipts.cryptoProofAccordion", "Cryptographic Proof")}</span>
+              </span>
+              {showCryptoProof ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
+
+            {showCryptoProof && (
+              <div className="mt-3 space-y-4">
+                {/* Cryptographic SHA-256 Hashes */}
+                <div className="space-y-2.5">
             <span className="text-[10px] uppercase tracking-wider text-muted-foreground font-bold">
               {t("treasury.ledger.hashes")}
             </span>
@@ -639,8 +678,33 @@ export function SharedEntryPage({
               </p>
             </div>
           </div>
+              </div>
+            )}
+          </div>
         </CardContent>
       </Panel>
+
+      {/* Print Modal */}
+      <PrintReceiptsModal
+        isOpen={isPrintOpen}
+        onClose={() => setIsPrintOpen(false)}
+        items={[
+          {
+            kind: "recorded",
+            entryHash: entry.entryHash,
+            sequenceNumber: entry.sequenceNumber,
+            organizationName: entry.organizationName,
+            fundName: entry.fundName,
+            currency: entry.currency,
+            amount: entry.amount,
+            direction: entry.direction,
+            memo: entry.memo,
+            timestamp: entry.timestamp,
+            signerName: entry.signerName,
+            isReversed: Boolean(compensatingEntry),
+          },
+        ]}
+      />
 
       {/* Share Modal */}
       <ShareEntryModal

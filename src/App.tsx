@@ -15,6 +15,7 @@ import {
   TreasuryErrorBoundary,
   SharedEntryPage,
   InvoicePaymentPage,
+  ReceiptVerificationPage,
 } from "./features/treasury";
 import { ConstellationsBackground } from "@boredkevin/ui";
 
@@ -32,6 +33,8 @@ const RESERVED_ROOT_PATHS = new Set([
   "settings",
   "docs",
   "invoice",
+  "r",
+  "receipts",
 ]);
 
 function FullScreenLoading() {
@@ -283,6 +286,11 @@ export default function App() {
         </Layout>
       </Route>
 
+      {/* Canonical Receipt Verification Route (/r/:code) */}
+      <Route path="/r/:code">
+        {(params) => <ReceiptVerificationPage code={params.code} />}
+      </Route>
+
       {/* Canonical Transaction URL (Auth-aware: in workspace if logged in, standalone card if not) */}
       <Route path="/tx/:hash">
         {(params) => <TransactionRoute hash={params.hash} />}
@@ -373,6 +381,13 @@ export default function App() {
         </ProtectedLayout>
       </Route>
       <Route path="/treasury/invoices">
+        <ProtectedLayout>
+          <TreasuryErrorBoundary>
+            <TreasuryView />
+          </TreasuryErrorBoundary>
+        </ProtectedLayout>
+      </Route>
+      <Route path="/treasury/receipts">
         <ProtectedLayout>
           <TreasuryErrorBoundary>
             <TreasuryView />

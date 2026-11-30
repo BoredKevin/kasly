@@ -12,6 +12,7 @@ import { DuesSpreadsheetPane, BulkDuesEntryPane } from "../dues";
 import { MyKeysPane } from "./MyKeysPane";
 import { AdminPane } from "./AdminPane";
 import { InvoicesPane } from "../invoices";
+import { ReceiptsPane } from "../receipts/ReceiptsPane";
 import { RecordPaymentModal } from "./RecordPaymentModal";
 import { CreateDueEventModal } from "./CreateDueEventModal";
 import { CreateManualDuesModal } from "./CreateManualDuesModal";
@@ -84,6 +85,7 @@ export function TreasuryView({
     if (loc === "/treasury/dues" || loc === "/treasury/dues/manage") return "dues";
     if (loc === "/treasury/bulk-dues" || loc === "/treasury/dues/bulk") return "bulk-dues";
     if (loc === "/treasury/invoices") return "invoices";
+    if (loc === "/treasury/receipts") return "receipts";
     if (loc === "/treasury/keys") return "keys";
     if (loc === "/treasury/admin") return "admin";
     return "overview";
@@ -116,6 +118,7 @@ export function TreasuryView({
     duesEventId?: Id<"duesEvents"> | null;
     periodCount?: number;
     fundId?: Id<"funds"> | null;
+    receiptCode?: string | null;
   } | null>(null);
 
   const [isDueEventOpen, setIsDueEventOpen] = useState(false);
@@ -124,18 +127,21 @@ export function TreasuryView({
   const [isCreateFundOpen, setIsCreateFundOpen] = useState(false);
 
   const handleOpenRecordPayment = (prefill?: {
+    initialMode?: "manual" | "dues";
     userId?: Id<"users">;
     duesEventId?: Id<"duesEvents">;
     periodCount?: number;
     fundId?: Id<"funds">;
+    receiptCode?: string;
   }) => {
     if (prefill) {
       setRecordPaymentPrefill({
-        initialMode: "dues",
+        initialMode: prefill.initialMode ?? "dues",
         userId: prefill.userId,
         duesEventId: prefill.duesEventId,
         periodCount: prefill.periodCount ?? 1,
         fundId: prefill.fundId ?? activeFundId ?? undefined,
+        receiptCode: prefill.receiptCode ?? null,
       });
     } else {
       setRecordPaymentPrefill({
@@ -212,6 +218,7 @@ export function TreasuryView({
               if (tab === "dues") setLocation("/treasury/dues");
               if (tab === "bulk-dues") setLocation("/treasury/bulk-dues");
               if (tab === "invoices") setLocation("/treasury/invoices");
+              if (tab === "receipts") setLocation("/treasury/receipts");
               if (tab === "keys") setLocation("/treasury/keys");
               if (tab === "admin") setLocation("/treasury/admin");
             }}
@@ -308,6 +315,27 @@ export function TreasuryView({
               </div>
             )}
 
+            {safeCurrentTab === "receipts" && (
+              <div>
+                <ReceiptsPane
+                  organizationId={effectiveOrgId}
+                  organizationName={
+                    orgs?.find((o) => o._id === effectiveOrgId)?.name ?? "Organization"
+                  }
+                  activeFundId={activeFundId}
+                  canSign={canSign}
+                  canAdmin={canAdmin}
+                  onOpenRecordWithCode={(code, fundId) => {
+                    handleOpenRecordPayment({
+                      initialMode: "manual",
+                      fundId,
+                      receiptCode: code,
+                    });
+                  }}
+                />
+              </div>
+            )}
+
             {safeCurrentTab === "keys" && canSign && (
               <div>
                 <MyKeysPane
@@ -345,6 +373,7 @@ export function TreasuryView({
             prefillUserId={recordPaymentPrefill?.userId}
             prefillDuesEventId={recordPaymentPrefill?.duesEventId}
             prefillPeriodCount={recordPaymentPrefill?.periodCount ?? 1}
+            prefillReceiptCode={recordPaymentPrefill?.receiptCode ?? null}
             onOpenKeyGen={() => setIsKeyGenOpen(true)}
           />
 

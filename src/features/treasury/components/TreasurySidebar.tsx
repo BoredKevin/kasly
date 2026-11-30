@@ -12,10 +12,11 @@ import {
   CalendarDays,
   Receipt,
   Users,
+  Ticket,
 } from "lucide-react";
 import { StatusPill } from "../../../ui";
 
-export type TreasuryTab = "overview" | "ledger" | "dues" | "invoices" | "keys" | "admin" | "bulk-dues";
+export type TreasuryTab = "overview" | "ledger" | "dues" | "invoices" | "receipts" | "keys" | "admin" | "bulk-dues";
 
 interface TreasurySidebarProps {
   activeTab?: TreasuryTab;
@@ -47,6 +48,7 @@ export function TreasurySidebar({
     if (loc === "/treasury/ledger") return "ledger";
     if (loc === "/treasury/dues") return "dues";
     if (loc === "/treasury/invoices") return "invoices";
+    if (loc === "/treasury/receipts") return "receipts";
     if (loc === "/treasury/keys") return "keys";
     if (loc === "/treasury/admin") return "admin";
     if (loc === "/treasury/bulk-dues" || loc === "/treasury/dues/bulk") return "bulk-dues";
@@ -116,6 +118,12 @@ export function TreasurySidebar({
       label: t("nav.invoices"),
       href: "/treasury/invoices",
       icon: Receipt,
+    },
+    {
+      tab: "receipts" as const,
+      label: t("nav.receipts", "Receipts"),
+      href: "/treasury/receipts",
+      icon: Ticket,
     },
   ];
 
