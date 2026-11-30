@@ -5,6 +5,7 @@ import { internal } from "../_generated/api";
 import { requirePermission } from "../authz";
 import { PERMISSIONS } from "../permissions";
 import { executeCommit } from "./ledger";
+import { attachReceiptToEntry } from "./receipts";
 import { computeNextFireTime, generatePeriodLabel } from "./helpers";
 import { buildDuesSpreadsheetMatrix } from "./duesSpreadsheetLogic";
 
@@ -896,6 +897,7 @@ export const markDuesPaid = mutation({
     previousHash: v.string(),
     signature: v.string(),
     memo: v.optional(v.string()),
+    receiptCode: v.optional(v.string()),
   },
   returns: v.object({
     entryId: v.id("ledgerEntries"),
@@ -993,6 +995,16 @@ export const markDuesPaid = mutation({
       // Update event paid count
       await ctx.db.patch("duesEvents", item.event._id, {
         paidCount: item.event.paidCount + 1,
+      });
+    }
+
+    if (args.receiptCode && args.receiptCode.trim()) {
+      await attachReceiptToEntry(ctx, {
+        organizationId: args.organizationId,
+        fundId: args.fundId,
+        receiptCode: args.receiptCode,
+        ledgerEntryId: commitResult.entryId,
+        recordedBy: user._id,
       });
     }
 

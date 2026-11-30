@@ -13,6 +13,7 @@ import {
   generateTransferId,
 } from "./helpers";
 import { verifyLedgerChain } from "./ledgerAuditLogic";
+import { attachReceiptToEntry } from "./receipts";
 
 /**
  * Returns the current HEAD state (sequence number & entry hash) of a fund's ledger.
@@ -301,6 +302,7 @@ export const commitEntry = mutation({
     signature: v.string(),
     entryType: v.optional(v.string()),
     duesEventId: v.optional(v.id("duesEvents")),
+    receiptCode: v.optional(v.string()),
   },
   returns: v.object({
     entryId: v.id("ledgerEntries"),
@@ -320,7 +322,19 @@ export const commitEntry = mutation({
       PERMISSIONS.SIGN_TREASURY
     );
 
-    return await executeCommit(ctx, user, fund, args);
+    const result = await executeCommit(ctx, user, fund, args);
+
+    if (args.receiptCode && args.receiptCode.trim()) {
+      await attachReceiptToEntry(ctx, {
+        organizationId: fund.organizationId,
+        fundId: fund._id,
+        receiptCode: args.receiptCode,
+        ledgerEntryId: result.entryId,
+        recordedBy: user._id,
+      });
+    }
+
+    return result;
   },
 });
 
@@ -982,12 +996,24 @@ export const getPublicEntry = query({
     const fund = await ctx.db.get("funds", entry.fundId);
     const organization = await ctx.db.get("organizations", entry.organizationId);
 
-    const publicSetting = await ctx.db
-      .query("appSettings")
-      .withIndex("by_key", (q) => q.eq("key", "enablePublicLedgerReceipts"))
+    const orgReceiptConfig = await ctx.db
+      .query("organizationReceiptConfig")
+      .withIndex("by_organizationId", (q) =>
+        q.eq("organizationId", entry.organizationId)
+      )
       .unique();
 
-    const isPublicEnabled = publicSetting !== null ? publicSetting.value : true;
+    let isPublicEnabled: boolean;
+    if (orgReceiptConfig !== null) {
+      isPublicEnabled = orgReceiptConfig.publicReceiptsEnabled;
+    } else {
+      const publicSetting = await ctx.db
+        .query("appSettings")
+        .withIndex("by_key", (q) => q.eq("key", "enablePublicLedgerReceipts"))
+        .unique();
+
+      isPublicEnabled = publicSetting !== null ? publicSetting.value : true;
+    }
 
     if (!isPublicEnabled) {
       const identity = await ctx.auth.getUserIdentity();

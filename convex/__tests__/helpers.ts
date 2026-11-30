@@ -9,7 +9,7 @@ import {
 
 export interface TestUserContext {
   userId: Id<"users">;
-  asUser: TestConvex<any>;
+  asUser: ReturnType<TestConvex<any>["withIdentity"]>;
 }
 
 export async function createTestUser(

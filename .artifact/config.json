@@ -1,0 +1,14 @@
+{
+  "antigravityBrainPath": "/home/agent/.gemini/antigravity/brain",
+  "localArtifactFolder": ".artifact",
+  "syncMode": "one-way-to-local",
+  "syncStrategy": "real-time",
+  "debounceTimeoutMs": 1000,
+  "timeIntervalMinutes": 15,
+  "excludedExtensions": [
+    ".tmp",
+    ".log"
+  ],
+  "linkedConversationId": "",
+  "gitTrackArtifact": true
+}

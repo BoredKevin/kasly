@@ -379,6 +379,58 @@ export default defineSchema({
     .index("by_status", ["status"])
     .index("by_gatewayReferenceId", ["gatewayReferenceId"])
     .index("by_borderpayReferenceId", ["borderpayReferenceId"]),
+
+  // Per-organization receipt & public verification configuration
+  organizationReceiptConfig: defineTable({
+    organizationId: v.id("organizations"),
+    publicReceiptsEnabled: v.boolean(),
+    adminWhatsappNumber: v.optional(v.string()),
+    whatsappMessageTemplate: v.optional(v.string()),
+    receiptFooterNote: v.optional(v.string()),
+    defaultPaperSize: v.optional(
+      v.union(
+        v.literal("a4_4up"),
+        v.literal("a4_6up"),
+        v.literal("a4_single"),
+        v.literal("thermal_80mm"),
+        v.literal("thermal_58mm")
+      )
+    ),
+    updatedBy: v.id("users"),
+    updatedAt: v.number(),
+  }).index("by_organizationId", ["organizationId"]),
+
+  // Unified physical & digital receipts
+  receipts: defineTable({
+    code: v.string(), // Crockford Base32 short code, e.g. "KSL-XXXXXX"
+    organizationId: v.id("organizations"),
+    fundId: v.id("funds"),
+    type: v.union(v.literal("physical"), v.literal("digital")),
+    status: v.union(
+      v.literal("unrecorded"),
+      v.literal("recorded"),
+      v.literal("voided")
+    ),
+    ledgerEntryId: v.optional(v.id("ledgerEntries")),
+    invoiceId: v.optional(v.id("invoices")),
+    batchId: v.optional(v.string()),
+    label: v.optional(v.string()),
+    issuedBy: v.id("users"),
+    issuedAt: v.number(),
+    recordedBy: v.optional(v.id("users")),
+    recordedAt: v.optional(v.number()),
+    voidedBy: v.optional(v.id("users")),
+    voidedAt: v.optional(v.number()),
+    voidReason: v.optional(v.string()),
+  })
+    .index("by_code", ["code"])
+    .index("by_organizationId", ["organizationId"])
+    .index("by_organizationId_and_status", ["organizationId", "status"])
+    .index("by_fundId", ["fundId"])
+    .index("by_fundId_and_status", ["fundId", "status"])
+    .index("by_ledgerEntryId", ["ledgerEntryId"])
+    .index("by_invoiceId", ["invoiceId"])
+    .index("by_batchId", ["batchId"]),
 });
 
 

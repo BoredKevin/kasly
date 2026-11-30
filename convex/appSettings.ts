@@ -167,37 +167,6 @@ export const populate = mutation({
 });
 
 /**
- * Toggles the public ledger receipts system setting.
- */
-export const togglePublicLedgerReceipts = mutation({
-  args: {
-    enabled: v.boolean(),
-  },
-  returns: v.null(),
-  handler: async (ctx, args) => {
-    const existing = await ctx.db
-      .query("appSettings")
-      .withIndex("by_key", (q) => q.eq("key", "enablePublicLedgerReceipts"))
-      .unique();
-
-    if (existing) {
-      await ctx.db.patch("appSettings", existing._id, {
-        value: args.enabled,
-      });
-    } else {
-      await ctx.db.insert("appSettings", {
-        key: "enablePublicLedgerReceipts",
-        value: args.enabled,
-        description:
-          "Controls whether possessing a transaction hash allows viewing the cryptographic receipt without logging in.",
-      });
-    }
-
-    return null;
-  },
-});
-
-/**
  * Internal mutation to create or update app settings directly in the database.
  * Not exposed as a public API to prevent regular users from editing settings.
  */
