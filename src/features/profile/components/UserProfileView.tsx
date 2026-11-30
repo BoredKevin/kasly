@@ -3,10 +3,12 @@ import { useTranslation } from "react-i18next";
 import { api } from "../../../../convex/_generated/api";
 import { UserIdentityCard } from "./UserIdentityCard";
 import { AuthSettingsCard } from "./AuthSettingsCard";
+import { TrustedDevicesCard } from "../../treasury/components/MyKeysPane";
 
 export function UserProfileView() {
   const { t } = useTranslation();
   const viewer = useQuery(api.users.viewer);
+  const orgs = useQuery(api.organizations.listMine);
 
   if (viewer === undefined) {
     return (
@@ -39,6 +41,10 @@ export function UserProfileView() {
         <UserIdentityCard user={viewer} />
         <AuthSettingsCard key={viewer.email ?? "no-email"} email={viewer.email} />
       </div>
+
+      {orgs && orgs.length > 0 && (
+        <TrustedDevicesCard organizationId={orgs[0]._id} />
+      )}
     </div>
   );
 }

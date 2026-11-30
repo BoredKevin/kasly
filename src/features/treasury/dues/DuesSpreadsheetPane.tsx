@@ -186,7 +186,7 @@ export function DuesSpreadsheetPane({
   return (
     <div className="space-y-5">
       {/* Subpage Navigation Switcher */}
-      <div className="flex items-center justify-between border-b border-border/70 pb-3">
+      <div className="flex items-center justify-between gap-3 flex-wrap border-b border-border/70 pb-3">
         <div className="flex items-center gap-1.5 p-1 bg-card/60 backdrop-blur-md rounded-[var(--fintech-radius-sm)] border border-border">
           <button
             type="button"
@@ -218,6 +218,20 @@ export function DuesSpreadsheetPane({
             </span>
           </button>
         </div>
+
+        {canSign && onOpenBulkDues && (
+          <Button
+            type="button"
+            variant="default"
+            size="sm"
+            chamfer="none"
+            onClick={onOpenBulkDues}
+            className="h-8.5 px-3.5 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+          >
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>{t("treasury.dues.bulkRecordBtn", "Bulk Record")}</span>
+          </Button>
+        )}
       </div>
 
       {/* Top Metrics Cards */}
@@ -362,6 +376,7 @@ export function DuesSpreadsheetPane({
       <MemberDuesSheet
         isOpen={Boolean(selectedMemberForSheet)}
         onClose={() => setSelectedMemberForSheet(null)}
+        organizationId={organizationId}
         member={selectedMemberForSheet}
         events={events}
         cellMap={cellMap}

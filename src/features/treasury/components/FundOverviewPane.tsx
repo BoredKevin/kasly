@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { useQuery } from "convex/react";
+import { useQuery, useMutation } from "convex/react";
+import { useLocation } from "wouter";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -43,7 +44,10 @@ export function FundOverviewPane({
   onOpenCreateFund,
 }: FundOverviewPaneProps) {
   const { t } = useTranslation();
+  const [, setLocation] = useLocation();
   const [isCreateInvoiceOpen, setIsCreateInvoiceOpen] = useState(false);
+  const [isStartingSelfPay, setIsStartingSelfPay] = useState(false);
+  const createInvoice = useMutation(api.treasury.borderpay.createDuesInvoice);
   const fund = useQuery(
     api.treasury.funds.get,
     fundId ? { fundId } : "skip"
@@ -85,6 +89,28 @@ export function FundOverviewPane({
 
   const isFrozen = Boolean(fund?.isFrozen);
 
+  const handleSelfPay = async () => {
+    if (isStartingSelfPay) return;
+    if (myMembership?.userId && myUnpaidPeriods && myUnpaidPeriods.length > 0) {
+      setIsStartingSelfPay(true);
+      try {
+        const invoiceNumber = await createInvoice({
+          organizationId,
+          fundId,
+          periodCount: myUnpaidPeriods.length,
+          targetUserId: myMembership.userId,
+        });
+        setLocation(`/invoice/${invoiceNumber}`);
+      } catch {
+        setIsCreateInvoiceOpen(true);
+      } finally {
+        setIsStartingSelfPay(false);
+      }
+      return;
+    }
+    setIsCreateInvoiceOpen(true);
+  };
+
   return (
     <div className="space-y-6">
       {/* Critical Tamper Alert Banner */}
@@ -118,7 +144,7 @@ export function FundOverviewPane({
         unpaidPeriods={myUnpaidPeriods}
         canSign={canSign}
         canAdmin={canAdmin}
-        onOpenPayDues={() => setIsCreateInvoiceOpen(true)}
+        onOpenPayDues={handleSelfPay}
         onOpenRecordPayment={onOpenRecordPayment}
         onOpenCreateFund={onOpenCreateFund}
       />

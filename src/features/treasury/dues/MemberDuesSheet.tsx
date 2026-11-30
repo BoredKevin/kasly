@@ -1,5 +1,7 @@
-import { useMemo } from "react";
+import { useMemo, useState, useEffect } from "react";
+import { useQuery, useMutation } from "convex/react";
 import { useTranslation } from "react-i18next";
+import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
 import { DuesMemberItem, DuesEventItem, DuesCellItem } from "../types/dues";
 import { ResponsiveDialog } from "../../../ui/ResponsiveDialog";
@@ -9,12 +11,16 @@ import {
   CheckCircle2,
   Receipt,
   ExternalLink,
+  Loader2,
 } from "lucide-react";
 import { useFormat } from "../../../hooks/useFormat";
+import { useDeviceSigningKey } from "../hooks/useDeviceSigningKey";
+import { AuthorizeDeviceCard } from "../components/AuthorizeDeviceCard";
 
 interface MemberDuesSheetProps {
   isOpen: boolean;
   onClose: () => void;
+  organizationId: Id<"organizations">;
   member: DuesMemberItem | null;
   events: DuesEventItem[];
   cellMap: Map<string, DuesCellItem>;
@@ -36,6 +42,7 @@ interface MemberDuesSheetProps {
 export function MemberDuesSheet({
   isOpen,
   onClose,
+  organizationId,
   member,
   events,
   cellMap,
@@ -50,6 +57,21 @@ export function MemberDuesSheet({
 }: MemberDuesSheetProps) {
   const { t } = useTranslation();
   const { money: formatMoney, date: formatDate } = useFormat();
+  const device = useDeviceSigningKey(organizationId);
+  const latestEntry = useQuery(
+    api.treasury.ledger.getLatestEntry,
+    fundId ? { fundId } : "skip"
+  );
+  const markDuesPaid = useMutation(api.treasury.dues.markDuesPaid);
+
+  const [selectedEventIds, setSelectedEventIds] = useState<Set<string>>(new Set());
+  const [isMarkingPaid, setIsMarkingPaid] = useState(false);
+  const [directPayError, setDirectPayError] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedEventIds(new Set());
+    setDirectPayError(null);
+  }, [isOpen, member?._id]);
 
   // Resolved list of events with member's cell status
   const memberEvents = useMemo(() => {
@@ -76,6 +98,63 @@ export function MemberDuesSheet({
     () => unpaidItems.reduce((acc, curr) => acc + curr.event.amount, 0),
     [unpaidItems]
   );
+
+  const selectedUnpaidEvents = useMemo(
+    () => memberEvents.filter((item) => item.isUnpaid && selectedEventIds.has(item.event._id)),
+    [memberEvents, selectedEventIds]
+  );
+
+  const selectedTotal = useMemo(
+    () => selectedUnpaidEvents.reduce((acc, curr) => acc + curr.event.amount, 0),
+    [selectedUnpaidEvents]
+  );
+
+  const toggleEventSelection = (eventId: string) => {
+    setSelectedEventIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(eventId)) {
+        next.delete(eventId);
+      } else {
+        next.add(eventId);
+      }
+      return next;
+    });
+  };
+
+  const handleDirectMarkPaid = async () => {
+    if (!member || !fundId || selectedUnpaidEvents.length === 0) return;
+    if (device.status !== "ready") return;
+    setIsMarkingPaid(true);
+    setDirectPayError(null);
+    try {
+      const previousHash = latestEntry?.nextPreviousHash ?? "GENESIS";
+      const sequenceNumber = latestEntry?.nextSequenceNumber ?? 1;
+      const memo = `Direct dues payment (${selectedUnpaidEvents.length} cycle${selectedUnpaidEvents.length > 1 ? "s" : ""}) for ${member.nickname || member.name}`;
+      const signed = await device.signPayload({
+        fundId,
+        sequenceNumber,
+        previousHash,
+        direction: "credit",
+        amount: selectedTotal,
+        memo,
+      });
+      await markDuesPaid({
+        organizationId,
+        userId: member.userId,
+        fundId,
+        periodCount: selectedUnpaidEvents.length,
+        keyId: signed.keyId,
+        previousHash,
+        signature: signed.signature,
+        memo,
+      });
+      setSelectedEventIds(new Set());
+    } catch (err: unknown) {
+      setDirectPayError(err instanceof Error ? err.message : t("treasury.dues.markPaidFailed", "Failed to record payment."));
+    } finally {
+      setIsMarkingPaid(false);
+    }
+  };
 
   if (!member) return null;
 
@@ -217,7 +296,17 @@ export function MemberDuesSheet({
                   key={event._id}
                   className="p-3 bg-card/60 hover:bg-card/90 transition-colors flex items-center justify-between gap-3 text-xs"
                 >
-                  <div className="min-w-0 space-y-1">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    {isUnpaid && canSign && fundId && (
+                      <input
+                        type="checkbox"
+                        checked={selectedEventIds.has(event._id)}
+                        onChange={() => toggleEventSelection(event._id)}
+                        aria-label={event.periodLabel}
+                        className="mt-0.5 h-4 w-4 rounded border-border accent-primary cursor-pointer shrink-0"
+                      />
+                    )}
+                    <div className="min-w-0 space-y-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <span className="font-semibold text-foreground truncate">
                         {event.periodLabel}
@@ -254,6 +343,7 @@ export function MemberDuesSheet({
                           </span>
                         </>
                       )}
+                    </div>
                     </div>
                   </div>
 
@@ -354,6 +444,53 @@ export function MemberDuesSheet({
             </div>
           )}
         </div>
+
+        {/* Direct Dues Recording Bar */}
+        {canSign && fundId && selectedUnpaidEvents.length > 0 && (
+          <div className="space-y-3 pt-2 border-t border-border/80">
+            {device.status !== "ready" && (
+              <AuthorizeDeviceCard
+                organizationId={organizationId}
+                status={device.status}
+                compact
+              />
+            )}
+
+            {directPayError && (
+              <p className="text-xs text-destructive">{directPayError}</p>
+            )}
+
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-xs text-muted-foreground">
+                {t("treasury.dues.selectedCyclesCount", {
+                  count: selectedUnpaidEvents.length,
+                  defaultValue: `${selectedUnpaidEvents.length} cycle(s) selected`,
+                })}
+              </span>
+              <Button
+                type="button"
+                variant="default"
+                size="sm"
+                chamfer="none"
+                disabled={isMarkingPaid || device.status !== "ready"}
+                onClick={handleDirectMarkPaid}
+                className="h-9 px-4 text-xs font-semibold flex items-center gap-1.5 cursor-pointer"
+              >
+                {isMarkingPaid ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {t("treasury.dues.markPaidAmount", {
+                    amount: formatMoney(selectedTotal, currency),
+                    defaultValue: `Mark Paid (${formatMoney(selectedTotal, currency)})`,
+                  })}
+                </span>
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
     </ResponsiveDialog>
   );
