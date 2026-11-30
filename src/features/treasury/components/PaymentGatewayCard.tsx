@@ -8,14 +8,14 @@ import {
   CardTitle,
   CardDescription,
   CardContent,
-  CardFooter,
   Button,
   Switch,
 } from "@boredkevin/ui";
-import { Panel, StatusPill } from "../../../ui";
+import { Panel, StatusPill, ResponsiveDialog, SettingRow } from "../../../ui";
 import {
   CreditCard,
   AlertCircle,
+  SlidersHorizontal,
 } from "lucide-react";
 import { GatewayOption, BankOption, WalletOption } from "./gateway/gatewayTypes";
 import { GatewayCredentialsSection } from "./gateway/GatewayCredentialsSection";
@@ -95,6 +95,7 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
   ]);
 
   // Progressive Disclosure Toggles
+  const [isConfigDialogOpen, setIsConfigDialogOpen] = useState(false);
   const [isEditingCredentials, setIsEditingCredentials] = useState(false);
   const [isCustomizingBanks, setIsCustomizingBanks] = useState(false);
   const [isCustomizingWallets, setIsCustomizingWallets] = useState(false);
@@ -283,58 +284,89 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
   );
 
   return (
-    <Panel className="shadow-lg">
-      {/* ── CARD HEADER ── */}
+    <Panel className="shadow-sm">
       <CardHeader className="pb-4 border-b border-border/70">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="p-2 bg-primary/10 border border-primary/30 text-primary rounded-[var(--fintech-radius-sm)]">
-              <CreditCard className="w-5 h-5" />
+            <div className="p-1.5 bg-primary/10 border border-primary/20 text-primary rounded-[var(--fintech-radius-sm)]">
+              <CreditCard className="w-4 h-4" />
             </div>
             <div>
-              <CardTitle className="text-base font-semibold text-foreground">
-                {t("treasury.gateway.title")}
-              </CardTitle>
+              <div className="flex items-center gap-2">
+                <CardTitle className="text-base font-semibold text-foreground">
+                  {t("treasury.gateway.title")}
+                </CardTitle>
+                <StatusPill tone={isEnabled ? "success" : "neutral"}>
+                  {isEnabled
+                    ? t("treasury.gateway.statusActive")
+                    : t("treasury.gateway.statusDisabled")}
+                </StatusPill>
+                {config?.hasApiKey && (
+                  <StatusPill tone={config.isTestMode ? "warning" : "success"}>
+                    {config.isTestMode
+                      ? t("treasury.gateway.testModeBadge")
+                      : t("treasury.gateway.liveModeBadge")}
+                  </StatusPill>
+                )}
+              </div>
               <CardDescription className="text-xs text-muted-foreground">
                 {t("treasury.gateway.description")}
               </CardDescription>
             </div>
           </div>
 
-          {/* Master Switch with Mode Badge */}
-          <div className="flex items-center gap-3 bg-muted/20 border border-border/60 rounded-[var(--fintech-radius-sm)] px-3 py-1.5">
-            {config?.hasApiKey && (
-              <StatusPill
-                tone={config.isTestMode ? "warning" : "success"}
-              >
-                {config.isTestMode
-                  ? t("treasury.gateway.testModeBadge")
-                  : t("treasury.gateway.liveModeBadge")}
-              </StatusPill>
-            )}
-
-            <div className="flex items-center gap-2 border-l border-border/60 pl-2.5">
-              <Switch
-                checked={isEnabled}
-                onCheckedChange={setIsEnabled}
-                aria-label={t("treasury.gateway.enableGateway")}
-              />
-              <span className="text-xs font-mono font-medium">
-                {isEnabled
-                  ? t("treasury.gateway.statusActive")
-                  : t("treasury.gateway.statusDisabled")}
-              </span>
-            </div>
+          <div className="flex items-center gap-3">
+            <Switch
+              checked={isEnabled}
+              onCheckedChange={setIsEnabled}
+              aria-label={t("treasury.gateway.enableGateway")}
+            />
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsConfigDialogOpen(true)}
+              className="h-8 text-xs gap-1.5 cursor-pointer"
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{t("treasury.gateway.configureGateway", "Configure Gateway")}</span>
+            </Button>
           </div>
         </div>
       </CardHeader>
 
-      <form onSubmit={(e) => { void handleSave(e); }}>
-        <CardContent className="space-y-6 pt-5">
-          {/* Feedback Banner */}
+      <CardContent className="pt-4 pb-4">
+        <SettingRow
+          title={t("treasury.gateway.activeChannels", "Active Channels")}
+          description={[
+            qrisEnabled ? "QRIS" : null,
+            vaEnabled ? "Virtual Account" : null,
+            ewalletEnabled ? "E-Wallet" : null,
+          ]
+            .filter(Boolean)
+            .join(" • ") || t("treasury.gateway.noChannels", "No channels enabled")}
+          action={
+            config?.updatedAt ? (
+              <span className="text-xs text-muted-foreground">
+                {t("treasury.gateway.lastUpdated", "Updated {{date}}", {
+                  date: new Date(config.updatedAt).toLocaleDateString(),
+                })}
+              </span>
+            ) : undefined
+          }
+        />
+      </CardContent>
+
+      <ResponsiveDialog
+        isOpen={isConfigDialogOpen}
+        onClose={() => setIsConfigDialogOpen(false)}
+        title={t("treasury.gateway.configureTitle", "Configure Payment Gateway")}
+        description={t("treasury.gateway.description")}
+      >
+        <form onSubmit={(e) => { void handleSave(e); }} className="space-y-5">
           {feedback && (
             <div
-              className={`p-3 border text-xs font-mono flex items-center gap-2 ${
+              className={`p-3 border rounded-[var(--fintech-radius-sm)] text-xs flex items-center gap-2 ${
                 feedback.type === "success"
                   ? "bg-emerald-500/10 border-emerald-500/40 text-emerald-400"
                   : "bg-destructive/15 border-destructive/40 text-destructive-foreground"
@@ -345,7 +377,6 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
             </div>
           )}
 
-          {/* SECTION 1: GATEWAY PROVIDERS & CREDENTIALS */}
           <GatewayCredentialsSection
             credentialTab={credentialTab}
             setCredentialTab={setCredentialTab}
@@ -367,7 +398,6 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
             onCopyWebhookUrl={() => void handleCopyWebhookUrl()}
           />
 
-          {/* SECTION 2: METHOD ROUTING */}
           <ChannelRoutingSection
             qrisEnabled={qrisEnabled}
             setQrisEnabled={setQrisEnabled}
@@ -380,7 +410,6 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
             setCustomQrisFeeType={setCustomQrisFeeType}
             customQrisFeeValue={customQrisFeeValue}
             setCustomQrisFeeValue={setCustomQrisFeeValue}
-
             vaEnabled={vaEnabled}
             setVaEnabled={setVaEnabled}
             vaGateway={vaGateway}
@@ -392,7 +421,6 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
             setIsCustomizingBanks={setIsCustomizingBanks}
             toggleBank={toggleBank}
             setEnabledBanks={setEnabledBanks}
-
             ewalletEnabled={ewalletEnabled}
             setEwalletEnabled={setEwalletEnabled}
             ewalletGateway={ewalletGateway}
@@ -405,29 +433,28 @@ export function PaymentGatewayCard({ organizationId }: PaymentGatewayCardProps) 
             toggleWallet={toggleWallet}
             setEnabledWallets={setEnabledWallets}
           />
-        </CardContent>
 
-        {/* ── CARD FOOTER ── */}
-        <CardFooter className="pt-4 border-t border-border/80 flex flex-wrap justify-between items-center gap-3">
-          <div className="text-[11px] text-muted-foreground font-mono">
-            {config?.updatedAt ? (
-              <span>Last updated: {new Date(config.updatedAt).toLocaleString()}</span>
-            ) : (
-              <span>No configuration saved yet</span>
-            )}
+          <div className="flex justify-end gap-2 pt-2 border-t border-border/60">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setIsConfigDialogOpen(false)}
+              className="cursor-pointer"
+            >
+              {t("common.cancel", "Cancel")}
+            </Button>
+            <Button
+              type="submit"
+              size="sm"
+              disabled={isSaving}
+              className="cursor-pointer"
+            >
+              {isSaving ? t("treasury.gateway.saving") : t("treasury.gateway.saveSettings")}
+            </Button>
           </div>
-
-          <Button
-            type="submit"
-            variant="cyber"
-            chamfer="none"
-            disabled={isSaving}
-            className="text-xs font-medium flex items-center gap-1.5"
-          >
-            {isSaving ? t("treasury.gateway.saving") : t("treasury.gateway.saveSettings")}
-          </Button>
-        </CardFooter>
-      </form>
+        </form>
+      </ResponsiveDialog>
     </Panel>
   );
 }
