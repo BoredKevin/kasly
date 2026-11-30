@@ -20,6 +20,7 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
     isMoreOpen ||
     location.startsWith("/organization") ||
     location.startsWith("/profile") ||
+    location.startsWith("/treasury/receipts") ||
     location.startsWith("/treasury/keys") ||
     location.startsWith("/treasury/admin") ||
     location.startsWith("/treasury/bulk-dues");
@@ -34,7 +35,7 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
       }}
       aria-label="Mobile Navigation"
     >
-      <div className="grid grid-cols-5 h-14 items-center">
+      <div className="grid grid-cols-5 h-16 items-center">
         {/* Overview */}
         <Link
           href="/treasury"
@@ -44,8 +45,14 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <LayoutDashboard className={`w-4 h-4 ${isOverview ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] tracking-tight">{t("nav.overview") || "Ikhtisar"}</span>
+          <span
+            className={`px-3 py-1 rounded-full transition-colors ${
+              isOverview ? "bg-primary/15" : ""
+            }`}
+          >
+            <LayoutDashboard className={`w-5 h-5 ${isOverview ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
+          </span>
+          <span className="text-[11px] tracking-tight">{t("nav.overview") || "Ikhtisar"}</span>
         </Link>
 
         {/* Invoices */}
@@ -57,8 +64,14 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <Receipt className={`w-4 h-4 ${isInvoices ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] tracking-tight">{t("nav.invoices") || "Faktur"}</span>
+          <span
+            className={`px-3 py-1 rounded-full transition-colors ${
+              isInvoices ? "bg-primary/15" : ""
+            }`}
+          >
+            <Receipt className={`w-5 h-5 ${isInvoices ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
+          </span>
+          <span className="text-[11px] tracking-tight">{t("nav.invoices") || "Faktur"}</span>
         </Link>
 
         {/* Dues */}
@@ -70,8 +83,14 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <CalendarDays className={`w-4 h-4 ${isDues ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] tracking-tight">{t("nav.duesAndPayments") || "Tunggakan"}</span>
+          <span
+            className={`px-3 py-1 rounded-full transition-colors ${
+              isDues ? "bg-primary/15" : ""
+            }`}
+          >
+            <CalendarDays className={`w-5 h-5 ${isDues ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
+          </span>
+          <span className="text-[11px] tracking-tight">{t("nav.duesAndPayments") || "Tunggakan"}</span>
         </Link>
 
         {/* Activity / Ledger */}
@@ -83,8 +102,14 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
               : "text-muted-foreground hover:text-foreground"
           }`}
         >
-          <BookOpen className={`w-4 h-4 ${isLedger ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] tracking-tight">{t("nav.ledger") || "Buku Kas"}</span>
+          <span
+            className={`px-3 py-1 rounded-full transition-colors ${
+              isLedger ? "bg-primary/15" : ""
+            }`}
+          >
+            <BookOpen className={`w-5 h-5 ${isLedger ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
+          </span>
+          <span className="text-[11px] tracking-tight">{t("nav.ledger") || "Buku Kas"}</span>
         </Link>
 
         {/* More */}
@@ -98,8 +123,14 @@ export function BottomTabs({ onOpenMore, isMoreOpen = false }: BottomTabsProps) 
           }`}
           aria-label="More navigation and tools"
         >
-          <MoreHorizontal className={`w-4 h-4 ${isMoreActive ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
-          <span className="text-[10px] tracking-tight">{t("nav.more", "Lainnya")}</span>
+          <span
+            className={`px-3 py-1 rounded-full transition-colors ${
+              isMoreActive ? "bg-primary/15" : ""
+            }`}
+          >
+            <MoreHorizontal className={`w-5 h-5 ${isMoreActive ? "stroke-[2.2]" : "stroke-[1.8]"}`} />
+          </span>
+          <span className="text-[11px] tracking-tight">{t("nav.more", "Lainnya")}</span>
         </button>
       </div>
     </nav>

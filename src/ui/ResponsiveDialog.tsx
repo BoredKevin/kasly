@@ -75,7 +75,7 @@ export function ResponsiveDialog({
                   }
                 : undefined
             }
-            className={`pointer-events-auto relative w-full ${MAX_WIDTH_MAP[maxWidth]} bg-card border-t sm:border border-border/80 rounded-t-[var(--fintech-radius-lg)] sm:rounded-[var(--fintech-radius-lg)] shadow-2xl flex flex-col p-4 sm:p-6 max-h-[90vh] sm:max-h-[85vh] overflow-hidden focus:outline-none modal-sheet-content ${className}`}
+            className={`pointer-events-auto relative w-full ${MAX_WIDTH_MAP[maxWidth]} bg-card border-t sm:border border-border/80 rounded-t-[var(--fintech-radius-lg)] sm:rounded-[var(--fintech-radius-lg)] shadow-2xl flex flex-col p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))] sm:p-6 max-h-[90dvh] sm:max-h-[85vh] overflow-hidden focus:outline-none modal-sheet-content ${className}`}
           >
             {/* Mobile Drag / Sheet Handle Indicator */}
             <div
@@ -105,7 +105,7 @@ export function ResponsiveDialog({
 
             {/* Close Button */}
             <DialogPrimitive.Close
-              className="absolute right-4 top-4 p-1.5 rounded-[var(--fintech-radius-xs)] text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
+              className="absolute right-3 top-3 w-10 h-10 flex items-center justify-center rounded-[var(--fintech-radius-xs)] text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors cursor-pointer focus:outline-none focus:ring-1 focus:ring-primary"
               aria-label="Close dialog"
             >
               <X className="w-4 h-4" />

@@ -72,7 +72,7 @@ export function TopBar() {
 
   return (
     <header
-      className="sticky top-0 z-30 px-4 sm:px-6 h-14 border-b border-border/80 flex items-center justify-between"
+      className="sticky top-0 z-30 px-4 sm:px-6 min-h-14 pt-[env(safe-area-inset-top,0px)] border-b border-border/80 flex items-center justify-between"
       style={{
         backgroundColor: "hsl(var(--background) / 0.85)",
         backdropFilter: "blur(20px) saturate(180%)",
@@ -93,9 +93,10 @@ export function TopBar() {
           </span>
         </Link>
 
-        {/* Organization Switcher Dropdown (If > 1 org) or Org Badge */}
+        {/* Organization Switcher Dropdown (Desktop only; mobile uses MoreSheet) */}
         <Authenticated>
           {orgs && orgs.length > 1 ? (
+            <div className="hidden md:block">
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button
@@ -136,6 +137,7 @@ export function TopBar() {
                 })}
               </DropdownMenuContent>
             </DropdownMenu>
+            </div>
           ) : orgs && orgs.length === 1 ? (
             <span className="hidden sm:inline-block text-xs font-medium text-muted-foreground border-l border-border/60 pl-3">
               {orgs[0].name}
