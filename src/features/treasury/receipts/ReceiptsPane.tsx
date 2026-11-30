@@ -1,10 +1,20 @@
 import { useState, useMemo } from "react";
 import { useQuery, useMutation } from "convex/react";
 import { useTranslation } from "react-i18next";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
-import { Button, CardContent, CardHeader, CardTitle } from "@boredkevin/ui";
+import {
+  Button,
+  CardContent,
+  CardHeader,
+  CardTitle,
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "@boredkevin/ui";
 import {
   Plus,
   Printer,
@@ -13,14 +23,19 @@ import {
   ExternalLink,
   Ticket,
   Search,
+  MoreHorizontal,
+  Copy,
+  Check,
 } from "lucide-react";
 import {
   Panel,
   StatusPill,
   EmptyState,
   ResponsiveDialog,
+  ConfirmDialog,
   PageHeader,
 } from "../../../ui";
+import { useFormat } from "../../../hooks/useFormat";
 import { PrintReceiptsModal } from "./PrintReceiptsModal";
 import { PrintableReceiptItem } from "./types";
 
@@ -44,17 +59,20 @@ export function ReceiptsPane({
   onOpenRecordWithCode,
 }: ReceiptsPaneProps) {
   const { t } = useTranslation();
+  const [, setLocation] = useLocation();
+  const { date: formatDate, money: formatMoney } = useFormat();
+
   const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
   const [searchQuery, setSearchQuery] = useState("");
+  const [copiedCode, setCopiedCode] = useState<string | null>(null);
 
-  // Queries
+  // Queries — fetch all statuses (up to 150) so inline filter counts stay accurate
   const funds = useQuery(api.treasury.funds.list, { organizationId });
   const receiptConfig = useQuery(api.treasury.receipts.getReceiptConfig, {
     organizationId,
   });
   const receipts = useQuery(api.treasury.receipts.listReceipts, {
     organizationId,
-    status: statusFilter === "all" ? undefined : statusFilter,
     limit: 150,
   });
 
@@ -75,7 +93,7 @@ export function ReceiptsPane({
     null
   );
 
-  // Void Modal state
+  // Void ConfirmDialog state
   const [voidTarget, setVoidTarget] = useState<{
     id: Id<"receipts">;
     code: string;
@@ -92,18 +110,32 @@ export function ReceiptsPane({
   const effectiveBatchFundId =
     batchFundId || activeFundId || activeFunds[0]?._id || "";
 
+  const statusCounts = useMemo(() => {
+    const counts = { all: 0, unrecorded: 0, recorded: 0, voided: 0 };
+    if (!receipts) return counts;
+    counts.all = receipts.length;
+    for (const r of receipts) {
+      if (r.status === "unrecorded") counts.unrecorded++;
+      else if (r.status === "recorded") counts.recorded++;
+      else if (r.status === "voided") counts.voided++;
+    }
+    return counts;
+  }, [receipts]);
+
   const filteredReceipts = useMemo(() => {
     if (!receipts) return [];
     const q = searchQuery.trim().toLowerCase();
-    if (!q) return receipts;
-    return receipts.filter(
-      (r) =>
+    return receipts.filter((r) => {
+      if (statusFilter !== "all" && r.status !== statusFilter) return false;
+      if (!q) return true;
+      return (
         r.code.toLowerCase().includes(q) ||
         (r.label && r.label.toLowerCase().includes(q)) ||
         (r.entryMemo && r.entryMemo.toLowerCase().includes(q)) ||
         r.fundName.toLowerCase().includes(q)
-    );
-  }, [receipts, searchQuery]);
+      );
+    });
+  }, [receipts, statusFilter, searchQuery]);
 
   const toPrintableItem = (
     r: NonNullable<typeof receipts>[number]
@@ -185,15 +217,21 @@ export function ReceiptsPane({
     }
   };
 
-  const handleConfirmVoid = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleConfirmVoid = async () => {
     if (!voidTarget) return;
+    const trimmedReason = voidReason.trim();
+    if (!trimmedReason) {
+      setVoidError(
+        t("treasury.receipts.voidReasonRequired", "Please enter a reason.")
+      );
+      return;
+    }
     setIsVoiding(true);
     setVoidError(null);
     try {
       await voidReceipt({
         receiptId: voidTarget.id,
-        reason: voidReason.trim(),
+        reason: trimmedReason,
       });
       setVoidTarget(null);
       setVoidReason("");
@@ -203,6 +241,19 @@ export function ReceiptsPane({
       );
     } finally {
       setIsVoiding(false);
+    }
+  };
+
+  const handleCopyLink = async (code: string) => {
+    const url = `${window.location.origin}/r/${code}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopiedCode(code);
+      setTimeout(() => {
+        setCopiedCode((prev) => (prev === code ? null : prev));
+      }, 2000);
+    } catch {
+      // Clipboard API unavailable
     }
   };
 
@@ -227,7 +278,7 @@ export function ReceiptsPane({
                 size="sm"
                 chamfer="none"
                 onClick={() => setPrintItems(unrecordedPrintable)}
-                className="min-h-[44px] sm:min-h-9 text-xs flex items-center gap-1.5"
+                className="min-h-[44px] sm:min-h-9 rounded-[var(--fintech-radius-sm)] text-xs flex items-center gap-1.5"
               >
                 <Printer className="w-3.5 h-3.5" />
                 <span>
@@ -243,7 +294,7 @@ export function ReceiptsPane({
                 size="sm"
                 chamfer="none"
                 onClick={() => setIsGenerateOpen(true)}
-                className="min-h-[44px] sm:min-h-9 text-xs flex items-center gap-1.5"
+                className="min-h-[44px] sm:min-h-9 rounded-[var(--fintech-radius-sm)] text-xs flex items-center gap-1.5"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span>
@@ -258,50 +309,59 @@ export function ReceiptsPane({
         }
       />
 
-      {/* Filters */}
-      <Panel>
-        <CardContent className="p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex flex-wrap gap-1.5">
-            {(["all", "unrecorded", "recorded", "voided"] as const).map(
-              (tab) => (
-                <button
-                  key={tab}
-                  type="button"
-                  onClick={() => setStatusFilter(tab)}
-                  className={`px-3 py-1.5 min-h-[44px] sm:min-h-8 text-xs font-medium rounded-[var(--fintech-radius-sm)] border transition-colors cursor-pointer ${
-                    statusFilter === tab
-                      ? "bg-primary text-primary-foreground border-primary"
-                      : "bg-secondary/30 text-muted-foreground border-border hover:text-foreground"
+      {/* Unboxed Search + Single-Row Scrollable Filters */}
+      <div className="space-y-2.5">
+        <div className="relative w-full">
+          <Search className="w-4 h-4 sm:w-3.5 sm:h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t(
+              "treasury.receipts.searchPlaceholder",
+              "Search code, label, memo..."
+            )}
+            className="w-full h-11 sm:h-9 pl-9 sm:pl-8 pr-3 text-base sm:text-xs bg-card/60 border border-border/80 rounded-[var(--fintech-radius-sm)] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+          />
+        </div>
+
+        <div className="flex items-center gap-1.5 overflow-x-auto flex-nowrap scrollbar-none pb-0.5">
+          {(["all", "unrecorded", "recorded", "voided"] as const).map((tab) => {
+            const isActive = statusFilter === tab;
+            const count = statusCounts[tab];
+            return (
+              <button
+                key={tab}
+                type="button"
+                onClick={() => setStatusFilter(tab)}
+                className={`shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] sm:min-h-8 text-xs font-medium rounded-[var(--fintech-radius-sm)] border transition-colors cursor-pointer ${
+                  isActive
+                    ? "bg-primary/15 text-primary border-primary/40"
+                    : "bg-card/50 text-muted-foreground border-border/70 hover:text-foreground hover:bg-muted/40"
+                }`}
+              >
+                <span>
+                  {t(`treasury.receipts.filter_${tab}`, tab.toUpperCase())}
+                </span>
+                <span
+                  className={`font-mono text-[11px] tabular-nums ${
+                    isActive ? "text-primary/90" : "text-muted-foreground/80"
                   }`}
                 >
-                  {t(`treasury.receipts.filter_${tab}`, tab.toUpperCase())}
-                </button>
-              )
-            )}
-          </div>
-
-          <div className="relative w-full sm:w-64">
-            <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={t(
-                "treasury.receipts.searchPlaceholder",
-                "Search code, label, memo..."
-              )}
-              className="w-full min-h-[44px] sm:min-h-8 pl-8 pr-3 py-1.5 text-base sm:text-xs bg-background border border-border rounded-[var(--fintech-radius-sm)] text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
-            />
-          </div>
-        </CardContent>
-      </Panel>
+                  {count}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
 
       {/* Receipts List */}
       <Panel>
-        <CardHeader className="pb-3 border-b border-border/70">
+        <CardHeader className="px-4 py-3 border-b border-border/70">
           <CardTitle className="text-sm font-semibold flex items-center justify-between">
             <span>{t("treasury.receipts.listTitle", "Issued Receipts")}</span>
-            <span className="text-xs font-mono text-muted-foreground">
+            <span className="text-xs font-mono tabular-nums text-muted-foreground">
               {filteredReceipts.length}
             </span>
           </CardTitle>
@@ -324,127 +384,146 @@ export function ReceiptsPane({
             </div>
           ) : (
             <div className="divide-y divide-border/60">
-              {filteredReceipts.map((r) => (
-                <div
-                  key={r._id}
-                  className="p-3.5 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-muted/20 transition-colors"
-                >
-                  <div className="min-w-0 space-y-1">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono font-bold text-sm text-foreground">
-                        {r.code}
-                      </span>
-                      <StatusPill
-                        tone={
-                          r.status === "recorded"
-                            ? "success"
-                            : r.status === "voided"
-                            ? "danger"
-                            : "warning"
-                        }
-                      >
-                        {t(`treasury.receipts.status_${r.status}`, r.status)}
-                      </StatusPill>
-                      <span className="text-[11px] font-mono px-1.5 py-0.5 rounded bg-secondary/60 text-muted-foreground">
-                        {r.type}
-                      </span>
-                    </div>
+              {filteredReceipts.map((r) => {
+                const statusTone =
+                  r.status === "recorded"
+                    ? "success"
+                    : r.status === "voided"
+                    ? "danger"
+                    : "warning";
 
-                    <div className="text-xs text-muted-foreground flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                      <span className="font-medium text-foreground">
-                        {r.fundName}
-                      </span>
-                      {r.label && <span>· {r.label}</span>}
-                      <span>
-                        · {new Date(r.issuedAt).toLocaleDateString()}
-                      </span>
-                    </div>
+                const typeLabel = t(
+                  `treasury.receipts.type_${r.type}`,
+                  r.type === "physical" ? "Physical" : "Digital"
+                );
 
-                    {r.status === "recorded" && r.entryAmount !== undefined && (
-                      <div className="text-xs text-foreground font-medium">
-                        <span className="font-mono">
-                          {r.entryDirection === "credit" ? "+" : "-"}
-                          {r.currency} {r.entryAmount.toLocaleString()}
-                        </span>{" "}
-                        <span className="text-muted-foreground">
-                          — {r.entryMemo}
-                        </span>
-                      </div>
-                    )}
-
-                    {r.status === "voided" && r.voidReason && (
-                      <div className="text-xs text-destructive-foreground">
-                        {t("treasury.receipts.voidReasonLabel", "Reason")}:{" "}
-                        {r.voidReason}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Actions */}
-                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-                    {r.status === "unrecorded" && canSign && (
-                      <Button
-                        type="button"
-                        variant="default"
-                        size="sm"
-                        chamfer="none"
-                        onClick={() => onOpenRecordWithCode(r.code, r.fundId)}
-                        className="min-h-[44px] sm:min-h-8 text-xs flex items-center gap-1"
-                      >
-                        <PenLine className="w-3.5 h-3.5" />
-                        <span>
-                          {t("treasury.receipts.recordBtn", "Record")}
-                        </span>
-                      </Button>
-                    )}
-
-                    {r.status !== "voided" && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        chamfer="none"
-                        onClick={() => setPrintItems([toPrintableItem(r)])}
-                        className="min-h-[44px] sm:min-h-8 text-xs flex items-center gap-1"
-                      >
-                        <Printer className="w-3.5 h-3.5" />
-                        <span>{t("treasury.receipts.printAction", "Print")}</span>
-                      </Button>
-                    )}
-
-                    <Button
-                      asChild
-                      variant="outline"
-                      size="sm"
-                      chamfer="none"
-                      className="min-h-[44px] sm:min-h-8 text-xs flex items-center gap-1"
+                return (
+                  <div
+                    key={r._id}
+                    className="py-3 px-4 flex items-center justify-between gap-3 hover:bg-muted/20 transition-colors"
+                  >
+                    {/* Left: clickable 2-line summary */}
+                    <Link
+                      href={`/r/${r.code}`}
+                      className="min-w-0 flex-1 block group cursor-pointer"
                     >
-                      <Link href={`/r/${r.code}`}>
-                        <ExternalLink className="w-3.5 h-3.5" />
-                        <span>{t("treasury.receipts.verifyBtn", "Verify")}</span>
-                      </Link>
-                    </Button>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <span className="font-mono font-semibold text-sm text-foreground group-hover:text-primary transition-colors">
+                          {r.code}
+                        </span>
+                        <StatusPill tone={statusTone}>
+                          {t(`treasury.receipts.status_${r.status}`, r.status)}
+                        </StatusPill>
+                      </div>
 
-                    {r.status === "unrecorded" && canAdmin && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        chamfer="none"
-                        onClick={() => {
-                          setVoidTarget({ id: r._id, code: r.code });
-                          setVoidReason("");
-                          setVoidError(null);
-                        }}
-                        className="min-h-[44px] sm:min-h-8 text-xs text-destructive-foreground border-destructive/40 hover:bg-destructive/15 flex items-center gap-1"
-                      >
-                        <Ban className="w-3.5 h-3.5" />
-                        <span>{t("treasury.receipts.voidBtn", "Void")}</span>
-                      </Button>
-                    )}
+                      <div className="mt-0.5 text-xs text-muted-foreground truncate">
+                        <span>{formatDate(r.issuedAt)}</span>
+                        <span> · {typeLabel}</span>
+                        {r.status === "recorded" && r.entryAmount !== undefined ? (
+                          <span className="font-mono text-foreground/90">
+                            {" "}
+                            · {r.entryDirection === "credit" ? "+" : "-"}
+                            {formatMoney(r.entryAmount, r.currency)}
+                          </span>
+                        ) : r.label ? (
+                          <span> · {r.label}</span>
+                        ) : null}
+                      </div>
+                    </Link>
+
+                    {/* Right: subtle tinted Record CTA + overflow menu */}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {r.status === "unrecorded" && canSign && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRecordWithCode(r.code, r.fundId)}
+                          className="bg-primary/15 text-primary hover:bg-primary/25 border border-primary/30 rounded-[var(--fintech-radius-sm)] h-9 px-3 text-xs font-medium inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <PenLine className="w-3.5 h-3.5" />
+                          <span>
+                            {t("treasury.receipts.recordBtn", "Record")}
+                          </span>
+                        </button>
+                      )}
+
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button
+                            type="button"
+                            aria-label={t(
+                              "treasury.receipts.moreActions",
+                              "More actions"
+                            )}
+                            className="w-9 h-9 inline-flex items-center justify-center rounded-[var(--fintech-radius-sm)] border border-border/70 bg-background/60 hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                          >
+                            <MoreHorizontal className="w-4 h-4" />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="w-44">
+                          {r.status !== "voided" && (
+                            <DropdownMenuItem
+                              onClick={() =>
+                                setPrintItems([toPrintableItem(r)])
+                              }
+                            >
+                              <Printer className="w-3.5 h-3.5 mr-2" />
+                              <span>
+                                {t("treasury.receipts.printAction", "Print")}
+                              </span>
+                            </DropdownMenuItem>
+                          )}
+
+                          <DropdownMenuItem
+                            onClick={() => setLocation(`/r/${r.code}`)}
+                          >
+                            <ExternalLink className="w-3.5 h-3.5 mr-2" />
+                            <span>
+                              {t("treasury.receipts.verifyBtn", "Verify")}
+                            </span>
+                          </DropdownMenuItem>
+
+                          <DropdownMenuItem
+                            onClick={() => handleCopyLink(r.code)}
+                          >
+                            {copiedCode === r.code ? (
+                              <Check className="w-3.5 h-3.5 mr-2 text-emerald-400" />
+                            ) : (
+                              <Copy className="w-3.5 h-3.5 mr-2" />
+                            )}
+                            <span>
+                              {copiedCode === r.code
+                                ? t("treasury.receipts.copiedLink", "Copied")
+                                : t(
+                                    "treasury.receipts.copyLink",
+                                    "Copy Link"
+                                  )}
+                            </span>
+                          </DropdownMenuItem>
+
+                          {r.status === "unrecorded" && canAdmin && (
+                            <>
+                              <DropdownMenuSeparator />
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  setVoidTarget({ id: r._id, code: r.code });
+                                  setVoidReason("");
+                                  setVoidError(null);
+                                }}
+                                className="text-rose-400 focus:text-rose-400"
+                              >
+                                <Ban className="w-3.5 h-3.5 mr-2" />
+                                <span>
+                                  {t("treasury.receipts.voidBtn", "Void")}
+                                </span>
+                              </DropdownMenuItem>
+                            </>
+                          )}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
         </CardContent>
@@ -525,7 +604,7 @@ export function ReceiptsPane({
               size="sm"
               chamfer="none"
               onClick={() => setIsGenerateOpen(false)}
-              className="min-h-[44px] sm:min-h-9"
+              className="min-h-[44px] sm:min-h-9 rounded-[var(--fintech-radius-sm)]"
             >
               {t("common.cancel", "Cancel")}
             </Button>
@@ -535,7 +614,7 @@ export function ReceiptsPane({
               size="sm"
               chamfer="none"
               disabled={isCreating || !effectiveBatchFundId}
-              className="min-h-[44px] sm:min-h-9"
+              className="min-h-[44px] sm:min-h-9 rounded-[var(--fintech-radius-sm)]"
             >
               {isCreating
                 ? t("common.generating", "Generating...")
@@ -548,72 +627,49 @@ export function ReceiptsPane({
         </form>
       </ResponsiveDialog>
 
-      {/* Void Receipt Modal */}
-      <ResponsiveDialog
+      {/* Void Receipt ConfirmDialog */}
+      <ConfirmDialog
         isOpen={Boolean(voidTarget)}
-        onClose={() => setVoidTarget(null)}
+        onClose={() => {
+          setVoidTarget(null);
+          setVoidError(null);
+        }}
+        onConfirm={handleConfirmVoid}
+        variant="danger"
         title={t("treasury.receipts.voidTitle", "Void Physical Receipt")}
+        confirmText={t("treasury.receipts.confirmVoid", "Void Receipt")}
+        cancelText={t("common.cancel", "Cancel")}
+        isLoading={isVoiding}
+        error={voidError}
         description={
-          voidTarget
-            ? t(
-                "treasury.receipts.voidDesc",
-                "Voiding {{code}} permanently prevents it from being recorded.",
-                { code: voidTarget.code }
-              )
-            : ""
-        }
-        maxWidth="sm"
-      >
-        <form onSubmit={handleConfirmVoid} className="space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">
-              {t("treasury.receipts.voidReasonLabel", "Reason")}
-            </label>
-            <input
-              type="text"
-              required
-              value={voidReason}
-              onChange={(e) => setVoidReason(e.target.value)}
-              placeholder={t(
-                "treasury.receipts.voidReasonPlaceholder",
-                "e.g., Damaged slip, misprint, lost"
-              )}
-              className="w-full min-h-[44px] sm:min-h-9 px-3 py-2 text-base sm:text-xs bg-background border border-border rounded-[var(--fintech-radius-sm)] text-foreground"
-            />
-          </div>
-
-          {voidError && (
-            <div className="p-2.5 bg-destructive/15 border border-destructive/40 text-destructive-foreground text-xs rounded-[var(--fintech-radius-sm)]">
-              {voidError}
+          <div className="space-y-3">
+            <p className="text-xs text-muted-foreground">
+              {voidTarget
+                ? t(
+                    "treasury.receipts.voidDesc",
+                    "Voiding {{code}} permanently prevents it from being recorded.",
+                    { code: voidTarget.code }
+                  )
+                : ""}
+            </p>
+            <div className="space-y-1.5">
+              <label className="text-xs font-medium text-foreground block">
+                {t("treasury.receipts.voidReasonLabel", "Reason")}
+              </label>
+              <input
+                type="text"
+                value={voidReason}
+                onChange={(e) => setVoidReason(e.target.value)}
+                placeholder={t(
+                  "treasury.receipts.voidReasonPlaceholder",
+                  "e.g., Damaged slip, misprint, lost"
+                )}
+                className="w-full min-h-[44px] sm:min-h-9 px-3 py-2 text-base sm:text-xs bg-background border border-border rounded-[var(--fintech-radius-sm)] text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
             </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2 border-t border-border">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              chamfer="none"
-              onClick={() => setVoidTarget(null)}
-              className="min-h-[44px] sm:min-h-9"
-            >
-              {t("common.cancel", "Cancel")}
-            </Button>
-            <Button
-              type="submit"
-              variant="destructive"
-              size="sm"
-              chamfer="none"
-              disabled={isVoiding || !voidReason.trim()}
-              className="min-h-[44px] sm:min-h-9"
-            >
-              {isVoiding
-                ? t("common.processing", "Processing...")
-                : t("treasury.receipts.confirmVoid", "Void Receipt")}
-            </Button>
           </div>
-        </form>
-      </ResponsiveDialog>
+        }
+      />
 
       {/* Print Modal */}
       {printItems && (

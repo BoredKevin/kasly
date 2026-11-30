@@ -9,7 +9,7 @@ import {
 } from "../authz";
 import { PERMISSIONS } from "../permissions";
 
-const CROCKFORD_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+const CROCKFORD_ALPHABET = "23456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 export const paperSizeValidator = v.union(
   v.literal("a4_4up"),
