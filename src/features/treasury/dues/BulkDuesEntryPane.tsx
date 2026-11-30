@@ -14,7 +14,7 @@ import {
   ArrowLeft,
   Search,
 } from "lucide-react";
-import { loadKeypair, listStoredKeys, signLedgerPayload, SigningPayload } from "../../../lib/treasury-crypto";
+import { useDeviceSigningKey } from "../hooks/useDeviceSigningKey";
 import { useFormat } from "../../../hooks/useFormat";
 import { StagedPaymentItem, ResolvedStagedRow } from "./bulk/bulkDuesTypes";
 import { BulkDuesContextBar } from "./bulk/BulkDuesContextBar";
@@ -29,8 +29,6 @@ interface BulkDuesEntryPaneProps {
   onInspectEntry?: (entryId: Id<"ledgerEntries">) => void;
 }
 
-const HOLD_DURATION_MS = 3000;
-
 function formatPeriodsRange(periods: Array<{ periodLabel: string }>): string {
   if (periods.length === 0) return "";
   if (periods.length === 1) return periods[0].periodLabel;
@@ -44,14 +42,13 @@ export function BulkDuesEntryPane({
   organizationId,
   initialFundId,
   onNavigateBack,
-  onOpenKeyGen,
   onInspectEntry,
 }: BulkDuesEntryPaneProps) {
   const { money: formatMoney } = useFormat();
   const convex = useConvex();
 
   const funds = useQuery(api.treasury.funds.list, { organizationId });
-  const myKeys = useQuery(api.treasury.keys.getMyKeys, { organizationId });
+  const device = useDeviceSigningKey(organizationId);
 
   // Selected Fund from Active Workspace
   const { activeFundId } = useActiveWorkspace();
@@ -70,49 +67,6 @@ export function BulkDuesEntryPane({
     api.treasury.dues.getDuesSpreadsheet,
     selectedFundId ? { organizationId, fundId: selectedFundId } : "skip"
   );
-
-  // Device key management
-  const [localKeyIds, setLocalKeyIds] = useState<string[]>([]);
-  const [isLoadingLocalKeys, setIsLoadingLocalKeys] = useState(true);
-
-  useEffect(() => {
-    let isMounted = true;
-    listStoredKeys()
-      .then((stored) => {
-        if (isMounted) {
-          setLocalKeyIds(stored.map((s) => s.keyId));
-          setIsLoadingLocalKeys(false);
-        }
-      })
-      .catch(() => {
-        if (isMounted) {
-          setLocalKeyIds([]);
-          setIsLoadingLocalKeys(false);
-        }
-      });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  const activeKeys = useMemo(() => myKeys?.filter((k) => !k.revokedAt) ?? [], [myKeys]);
-  const availableKeysOnDevice = useMemo(
-    () => activeKeys.filter((k) => localKeyIds.includes(k.keyId)),
-    [activeKeys, localKeyIds]
-  );
-  const otherDeviceKeys = useMemo(
-    () => activeKeys.filter((k) => !localKeyIds.includes(k.keyId)),
-    [activeKeys, localKeyIds]
-  );
-
-  const [selectedKeyIdState, setSelectedKeyIdState] = useState<string>("");
-  const selectedKeyId =
-    (selectedKeyIdState && localKeyIds.includes(selectedKeyIdState) ? selectedKeyIdState : null) ||
-    availableKeysOnDevice[0]?.keyId ||
-    activeKeys[0]?.keyId ||
-    "";
-
-  const isKeyAvailableOnDevice = Boolean(selectedKeyId && localKeyIds.includes(selectedKeyId));
 
   // Fast cell map
   const cellMap = useMemo(() => {
@@ -355,26 +309,10 @@ export function BulkDuesEntryPane({
     total: number;
   }>({ current: 0, total: 0 });
 
-  // 3-second hold to commit
-  const [holdProgress, setHoldProgress] = useState(0);
-  const [isHolding, setIsHolding] = useState(false);
-  const holdTimerRef = useRef<number | null>(null);
-  const holdStartTimeRef = useRef<number | null>(null);
-
   const markDuesPaid = useMutation(api.treasury.dues.markDuesPaid);
 
-  const stopHold = () => {
-    setIsHolding(false);
-    setHoldProgress(0);
-    holdStartTimeRef.current = null;
-    if (holdTimerRef.current !== null) {
-      cancelAnimationFrame(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-  };
-
   const executeBatchCommit = async () => {
-    if (!selectedFundId || !selectedKeyId || pendingRows.length === 0 || !isKeyAvailableOnDevice) {
+    if (!selectedFundId || device.status !== "ready" || pendingRows.length === 0) {
       return;
     }
 
@@ -382,13 +320,6 @@ export function BulkDuesEntryPane({
     setBatchProgress({ current: 0, total: pendingRows.length });
 
     try {
-      const storedKey = await loadKeypair(selectedKeyId);
-      if (!storedKey) {
-        throw new Error(
-          `Private key for (${selectedKeyId.slice(0, 8)}...) not found in this browser's IndexedDB.`
-        );
-      }
-
       let processedCount = 0;
 
       for (const row of pendingRows) {
@@ -404,24 +335,21 @@ export function BulkDuesEntryPane({
           const sequenceNumber = latestEntry.nextSequenceNumber;
           const previousHash = latestEntry.nextPreviousHash;
 
-          const payload: SigningPayload = {
+          const { signature, keyId } = await device.signPayload({
             fundId: selectedFundId,
             sequenceNumber,
             previousHash,
             direction: "credit",
             amount: row.amount,
             memo: row.effectiveMemo,
-            keyId: selectedKeyId,
-          };
-
-          const { signature } = await signLedgerPayload(storedKey.privateKey, payload);
+          });
 
           const result = await markDuesPaid({
             organizationId,
             userId: row.userId,
             fundId: selectedFundId,
             periodCount: row.periodCount,
-            keyId: selectedKeyId,
+            keyId,
             previousHash,
             signature,
             memo: row.effectiveMemo,
@@ -460,37 +388,10 @@ export function BulkDuesEntryPane({
   const isSubmitDisabled = Boolean(
     isProcessing ||
     !selectedFundId ||
-    !selectedKeyId ||
-    !isKeyAvailableOnDevice ||
+    device.status !== "ready" ||
     pendingRows.length === 0 ||
     totalBatchAmount <= 0
   );
-
-  const startHold = (e: React.SyntheticEvent) => {
-    if (isSubmitDisabled) return;
-    e.preventDefault();
-
-    setIsHolding(true);
-    holdStartTimeRef.current = null;
-
-    const update = (now: DOMHighResTimeStamp) => {
-      if (holdStartTimeRef.current === null) {
-        holdStartTimeRef.current = now;
-      }
-      const elapsed = now - holdStartTimeRef.current;
-      const progress = Math.min(1, elapsed / HOLD_DURATION_MS);
-      setHoldProgress(progress);
-
-      if (progress >= 1) {
-        stopHold();
-        void executeBatchCommit();
-      } else {
-        holdTimerRef.current = requestAnimationFrame(update);
-      }
-    };
-
-    holdTimerRef.current = requestAnimationFrame(update);
-  };
 
   const candidateMembers = useMemo(() => {
     if (!spreadsheet?.members) return [];
@@ -582,16 +483,10 @@ export function BulkDuesEntryPane({
 
       {/* Fund & Signing Key Context */}
       <BulkDuesContextBar
+        organizationId={organizationId}
         currentFundName={currentFund?.name}
         currency={currency}
-        availableKeysOnDevice={availableKeysOnDevice}
-        otherDeviceKeys={otherDeviceKeys}
-        selectedKeyId={selectedKeyId}
-        isKeyAvailableOnDevice={isKeyAvailableOnDevice}
-        isLoadingLocalKeys={isLoadingLocalKeys}
-        isProcessing={isProcessing}
-        onSelectKeyId={(keyId) => setSelectedKeyIdState(keyId)}
-        onOpenKeyGen={onOpenKeyGen}
+        deviceStatus={device.status}
       />
 
       {/* Aggregate Metric Cards */}
@@ -782,15 +677,11 @@ export function BulkDuesEntryPane({
           totalBatchCycles={totalBatchCycles}
           isProcessing={isProcessing}
           isSubmitDisabled={isSubmitDisabled}
-          isHolding={isHolding}
-          holdProgress={holdProgress}
-          holdDurationMs={HOLD_DURATION_MS}
           batchProgress={batchProgress}
           formatMoney={formatMoney}
-          onPointerDown={startHold}
-          onPointerUp={stopHold}
-          onPointerLeave={stopHold}
-          onPointerCancel={stopHold}
+          onSubmit={() => {
+            void executeBatchCommit();
+          }}
         />
       </Panel>
     </div>

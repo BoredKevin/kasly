@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useEffect } from "react";
 import { useMutation, useQuery, useConvex } from "convex/react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../../convex/_generated/api";
@@ -7,11 +7,10 @@ import { ResponsiveDialog } from "../../../ui";
 import { Button } from "@boredkevin/ui";
 import {
   PenLine,
-  KeyRound,
-  ShieldAlert,
   CalendarDays,
 } from "lucide-react";
-import { loadKeypair, listStoredKeys, signLedgerPayload, SigningPayload } from "../../../lib/treasury-crypto";
+import { useDeviceSigningKey } from "../hooks/useDeviceSigningKey";
+import { AuthorizeDeviceCard } from "./AuthorizeDeviceCard";
 import { ManualPaymentForm } from "./payment/ManualPaymentForm";
 import { DuesPaymentForm } from "./payment/DuesPaymentForm";
 import { AdvancedSigningOptions } from "./payment/AdvancedSigningOptions";
@@ -30,8 +29,6 @@ interface RecordPaymentModalProps {
   onSuccess?: () => void;
   onOpenKeyGen?: () => void;
 }
-
-const HOLD_DURATION_MS = 1500;
 
 function formatPeriodsRange(periods: Array<{ periodLabel: string }>): string {
   if (periods.length === 0) return "";
@@ -53,63 +50,24 @@ export function RecordPaymentModal({
   prefillPeriodCount = 1,
   prefillReceiptCode = null,
   onSuccess,
-  onOpenKeyGen,
 }: RecordPaymentModalProps) {
   const { t } = useTranslation();
   const convex = useConvex();
   const funds = useQuery(api.treasury.funds.list, { organizationId });
-  const myKeys = useQuery(api.treasury.keys.getMyKeys, { organizationId });
   const members = useQuery(api.members.list, { organizationId });
+  const device = useDeviceSigningKey(organizationId);
 
   const [paymentMode, setPaymentMode] = useState<"manual" | "dues">(initialMode);
   const [selectedFundIdState, setSelectedFundIdState] = useState<Id<"funds"> | null>(
     defaultFundId ?? null
   );
-
-  // Local keys present in IndexedDB on this browser/device
-  const [localKeyIds, setLocalKeyIds] = useState<string[]>([]);
-  const [isLoadingLocalKeys, setIsLoadingLocalKeys] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
 
   useEffect(() => {
-    let isMounted = true;
     if (isOpen) {
       setSelectedFundIdState(defaultFundId ?? null);
-      listStoredKeys()
-        .then((stored) => {
-          if (isMounted) {
-            setLocalKeyIds(stored.map((s) => s.keyId));
-            setIsLoadingLocalKeys(false);
-          }
-        })
-        .catch(() => {
-          if (isMounted) {
-            setLocalKeyIds([]);
-            setIsLoadingLocalKeys(false);
-          }
-        });
     }
-    return () => {
-      isMounted = false;
-    };
   }, [isOpen, defaultFundId]);
-
-  // Active (non-revoked) keys belonging to current user
-  const activeKeys = useMemo(
-    () =>
-      myKeys?.filter(
-        (k: { keyId: string; label?: string; revokedAt?: number }) => !k.revokedAt
-      ) ?? [],
-    [myKeys]
-  );
-  const availableKeysOnDevice = useMemo(
-    () => activeKeys.filter((k) => localKeyIds.includes(k.keyId)),
-    [activeKeys, localKeyIds]
-  );
-  const otherDeviceKeys = useMemo(
-    () => activeKeys.filter((k) => !localKeyIds.includes(k.keyId)),
-    [activeKeys, localKeyIds]
-  );
 
   // Derived effective fund and key IDs
   const selectedFundId = selectedFundIdState ?? defaultFundId ?? funds?.[0]?._id ?? null;
@@ -142,23 +100,8 @@ export function RecordPaymentModal({
   const [showDuesBreakdown, setShowDuesBreakdown] = useState<boolean>(false);
   const [customDuesMemo, setCustomDuesMemo] = useState<string>("");
 
-  const [selectedKeyIdState, setSelectedKeyIdState] = useState<string>("");
-  const selectedKeyId =
-    (selectedKeyIdState && localKeyIds.includes(selectedKeyIdState) ? selectedKeyIdState : null) ||
-    availableKeysOnDevice[0]?.keyId ||
-    activeKeys[0]?.keyId ||
-    "";
-
-  const isKeyAvailableOnDevice = Boolean(selectedKeyId && localKeyIds.includes(selectedKeyId));
-
   const [isSigning, setIsSigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // 3-second hold to commit state
-  const [holdProgress, setHoldProgress] = useState<number>(0);
-  const [isHolding, setIsHolding] = useState<boolean>(false);
-  const holdTimerRef = useRef<number | null>(null);
-  const holdStartTimeRef = useRef<number | null>(null);
 
   const commitEntry = useMutation(api.treasury.ledger.commitEntry);
   const markDuesPaid = useMutation(api.treasury.dues.markDuesPaid);
@@ -184,49 +127,21 @@ export function RecordPaymentModal({
 
   const effectiveDuesMemo = customDuesMemo || defaultDuesMemo;
 
-  // Clean up animation frame timer on unmount
-  useEffect(() => {
-    return () => {
-      if (holdTimerRef.current !== null) {
-        cancelAnimationFrame(holdTimerRef.current);
-      }
-    };
-  }, []);
-
   const isSubmitDisabled = Boolean(
     isSigning ||
     !selectedFundId ||
-    !selectedKeyId ||
-    !isKeyAvailableOnDevice ||
+    device.status !== "ready" ||
     (paymentMode === "manual" ? !amountInput || !memo.trim() : !duesUserId || duesCalculatedAmount <= 0)
   );
 
-  const stopHold = () => {
-    setIsHolding(false);
-    setHoldProgress(0);
-    holdStartTimeRef.current = null;
-    if (holdTimerRef.current !== null) {
-      cancelAnimationFrame(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-  };
-
   const executeCommit = async () => {
-    if (!selectedFundId || !selectedKeyId || isSubmitDisabled) return;
+    if (!selectedFundId || isSubmitDisabled) return;
 
     setIsSigning(true);
     setError(null);
 
     try {
-      // 1. Retrieve local non-extractable private key from IndexedDB
-      const storedKey = await loadKeypair(selectedKeyId);
-      if (!storedKey) {
-        throw new Error(
-          `Private key for (${selectedKeyId.slice(0, 8)}...) not found in this browser's IndexedDB. Did you generate this key on another device?`
-        );
-      }
-
-      // 2. Query chain HEAD to determine sequence and previousHash
+      // 1. Query chain HEAD to determine sequence and previousHash
       const latestEntry = await convex.query(api.treasury.ledger.getLatestEntry, {
         fundId: selectedFundId,
       });
@@ -248,27 +163,24 @@ export function RecordPaymentModal({
           return;
         }
 
-        // 3. Construct signing payload and digitally sign via Web Crypto
-        const payload: SigningPayload = {
+        // 2. Construct signing payload and digitally sign via Web Crypto
+        const { signature, keyId } = await device.signPayload({
           fundId: selectedFundId,
           sequenceNumber,
           previousHash,
           direction,
           amount: parsedAmount,
           memo: memo.trim(),
-          keyId: selectedKeyId,
-        };
+        });
 
-        const { signature } = await signLedgerPayload(storedKey.privateKey, payload);
-
-        // 4. Submit signed entry to Convex backend
+        // 3. Submit signed entry to Convex backend
         await commitEntry({
           fundId: selectedFundId,
           previousHash,
           direction,
           amount: parsedAmount,
           memo: memo.trim(),
-          keyId: selectedKeyId,
+          keyId,
           signature,
           receiptCode: receiptCode.trim() || undefined,
         });
@@ -292,24 +204,21 @@ export function RecordPaymentModal({
 
         const finalDuesMemo = effectiveDuesMemo.trim() || `Dues Payment - ${selectedMember?.nickname || selectedMember?.name || "Member"}`;
 
-        const payload: SigningPayload = {
+        const { signature, keyId } = await device.signPayload({
           fundId: selectedFundId,
           sequenceNumber,
           previousHash,
           direction: "credit",
           amount: duesCalculatedAmount,
           memo: finalDuesMemo,
-          keyId: selectedKeyId,
-        };
-
-        const { signature } = await signLedgerPayload(storedKey.privateKey, payload);
+        });
 
         await markDuesPaid({
           organizationId,
           userId: duesUserId as Id<"users">,
           fundId: selectedFundId,
           periodCount: duesPeriodCount,
-          keyId: selectedKeyId,
+          keyId,
           previousHash,
           signature,
           memo: finalDuesMemo,
@@ -327,35 +236,6 @@ export function RecordPaymentModal({
     } finally {
       setIsSigning(false);
     }
-  };
-
-  const startHold = (e: React.SyntheticEvent) => {
-    if (isSubmitDisabled) return;
-    e.preventDefault();
-
-    setIsHolding(true);
-    holdStartTimeRef.current = null;
-
-    const update = (now: DOMHighResTimeStamp) => {
-      if (holdStartTimeRef.current === null) {
-        holdStartTimeRef.current = now;
-      }
-      const elapsed = now - holdStartTimeRef.current;
-      const progress = Math.min(1, elapsed / HOLD_DURATION_MS);
-      setHoldProgress(progress);
-
-      if (progress >= 1) {
-        stopHold();
-        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
-          navigator.vibrate(50);
-        }
-        void executeCommit();
-      } else {
-        holdTimerRef.current = requestAnimationFrame(update);
-      }
-    };
-
-    holdTimerRef.current = requestAnimationFrame(update);
   };
 
   const currentFund = funds?.find((f) => f._id === selectedFundId);
@@ -378,7 +258,7 @@ export function RecordPaymentModal({
         <div className="grid grid-cols-2 gap-2 p-1 bg-muted/40 border border-border/70 rounded-[var(--fintech-radius-sm)]">
           <Button
             type="button"
-            variant={paymentMode === "manual" ? "cyber" : "ghost"}
+            variant={paymentMode === "manual" ? "default" : "ghost"}
             chamfer="none"
             size="sm"
             onClick={() => {
@@ -395,7 +275,7 @@ export function RecordPaymentModal({
 
           <Button
             type="button"
-            variant={paymentMode === "dues" ? "cyber" : "ghost"}
+            variant={paymentMode === "dues" ? "default" : "ghost"}
             chamfer="none"
             size="sm"
             onClick={() => {
@@ -411,92 +291,8 @@ export function RecordPaymentModal({
           </Button>
         </div>
 
-        {activeKeys.length === 0 ? (
-          <div className="space-y-4">
-            <div className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="font-semibold text-foreground">
-                  No Approved Signing Key Available
-                </p>
-                <p className="text-muted-foreground text-[11px] leading-relaxed">
-                  You must generate a keypair on this device and have it approved by an administrator before you can sign ledger entries.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-              <Button
-                type="button"
-                variant="outline"
-                chamfer="none"
-                onClick={onClose}
-                size="sm"
-                className="text-xs cursor-pointer"
-              >
-                Cancel
-              </Button>
-              {onOpenKeyGen && (
-                <Button
-                  type="button"
-                  variant="cyber"
-                  chamfer="none"
-                  size="sm"
-                  onClick={() => {
-                    onClose();
-                    onOpenKeyGen();
-                  }}
-                  className="text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Generate Keypair</span>
-                </Button>
-              )}
-            </div>
-          </div>
-        ) : availableKeysOnDevice.length === 0 && !isLoadingLocalKeys ? (
-          <div className="space-y-4">
-            <div className="p-3 bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs flex items-start gap-2.5">
-              <ShieldAlert className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-              <div className="space-y-1">
-                <p className="font-semibold text-foreground">
-                  No Signing Key Found on This Device
-                </p>
-                <p className="text-muted-foreground text-[11px] leading-relaxed">
-                  You have {activeKeys.length} approved key(s) registered in this organization, but their private keys are stored on another device or browser. Because private keys are non-extractable, you need to generate a keypair on this device to sign transactions here.
-                </p>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-2 border-t border-border">
-              <Button
-                type="button"
-                variant="outline"
-                chamfer="none"
-                onClick={onClose}
-                size="sm"
-                className="text-xs cursor-pointer"
-              >
-                Cancel
-              </Button>
-              {onOpenKeyGen && (
-                <Button
-                  type="button"
-                  variant="cyber"
-                  chamfer="none"
-                  size="sm"
-                  onClick={() => {
-                    onClose();
-                    onOpenKeyGen();
-                  }}
-                  className="text-xs flex items-center gap-1.5 cursor-pointer"
-                >
-                  <KeyRound className="w-3.5 h-3.5" />
-                  <span>Generate Keypair on This Device</span>
-                </Button>
-              )}
-            </div>
-          </div>
+        {device.status !== "loading" && device.status !== "ready" ? (
+          <AuthorizeDeviceCard organizationId={organizationId} status={device.status} />
         ) : (
           <form
             onSubmit={(e) => {
@@ -601,15 +397,10 @@ export function RecordPaymentModal({
               selectedFundId={selectedFundId}
               defaultFundId={defaultFundId}
               currentFundName={currentFund?.name}
-              selectedKeyId={selectedKeyId}
-              availableKeysOnDevice={availableKeysOnDevice}
-              otherDeviceKeys={otherDeviceKeys}
-              isKeyAvailableOnDevice={isKeyAvailableOnDevice}
               isSigning={isSigning}
               showAdvanced={showAdvanced}
               onToggleAdvanced={() => setShowAdvanced(!showAdvanced)}
               onFundChange={setSelectedFundIdState}
-              onKeyChange={setSelectedKeyIdState}
             />
 
             {error && (
@@ -623,16 +414,12 @@ export function RecordPaymentModal({
               currency={currency}
               duesCalculatedAmount={duesCalculatedAmount}
               isSigning={isSigning}
-              isHolding={isHolding}
-              holdProgress={holdProgress}
-              holdDurationMs={HOLD_DURATION_MS}
               isSubmitDisabled={isSubmitDisabled}
               cancelLabel={t("common.cancel")}
               onClose={onClose}
-              onPointerDown={startHold}
-              onPointerUp={stopHold}
-              onPointerLeave={stopHold}
-              onPointerCancel={stopHold}
+              onSubmit={() => {
+                void executeCommit();
+              }}
             />
           </form>
         )}

@@ -1,6 +1,6 @@
-import React from "react";
+import { useTranslation } from "react-i18next";
 import { Button } from "@boredkevin/ui";
-import { Lock, Sparkles } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 
 export interface BulkDuesCommitBarProps {
   totalBatchAmount: number;
@@ -9,15 +9,9 @@ export interface BulkDuesCommitBarProps {
   totalBatchCycles: number;
   isProcessing: boolean;
   isSubmitDisabled: boolean;
-  isHolding: boolean;
-  holdProgress: number;
-  holdDurationMs: number;
   batchProgress: { current: number; total: number };
   formatMoney: (amount: number, currency: string) => string;
-  onPointerDown: (e: React.SyntheticEvent) => void;
-  onPointerUp: () => void;
-  onPointerLeave: () => void;
-  onPointerCancel: () => void;
+  onSubmit: () => void;
 }
 
 export function BulkDuesCommitBar({
@@ -27,16 +21,12 @@ export function BulkDuesCommitBar({
   totalBatchCycles,
   isProcessing,
   isSubmitDisabled,
-  isHolding,
-  holdProgress,
-  holdDurationMs,
   batchProgress,
   formatMoney,
-  onPointerDown,
-  onPointerUp,
-  onPointerLeave,
-  onPointerCancel,
+  onSubmit,
 }: BulkDuesCommitBarProps) {
+  const { t } = useTranslation();
+
   return (
     <div className="p-4 border-t border-border bg-card flex flex-col sm:flex-row sm:items-center justify-between gap-4">
       <div className="space-y-1">
@@ -51,60 +41,43 @@ export function BulkDuesCommitBar({
         </div>
         <p className="text-[11px] text-muted-foreground">
           {isProcessing
-            ? `Committing sequential blocks: ${batchProgress.current} / ${batchProgress.total} completed...`
-            : "Transactions are cryptographically signed sequentially using your local browser key."}
+            ? `Recording payments: ${batchProgress.current} / ${batchProgress.total} completed...`
+            : "Payments will be signed and recorded sequentially using this device."}
         </p>
       </div>
 
       <div className="flex items-center gap-3">
         <Button
           type="button"
-          variant="cyber"
+          variant="default"
           chamfer="none"
           size="sm"
           disabled={isSubmitDisabled}
-          onPointerDown={onPointerDown}
-          onPointerUp={onPointerUp}
-          onPointerLeave={onPointerLeave}
-          onPointerCancel={onPointerCancel}
-          onContextMenu={(e) => e.preventDefault()}
-          className={`relative overflow-hidden text-xs flex items-center justify-center gap-1.5 cursor-pointer select-none px-6 py-2.5 min-w-[260px] transition-all rounded-[var(--fintech-radius-md)] ${
-            isHolding ? "border-emerald-400 shadow-[0_0_20px_rgba(52,211,153,0.35)]" : ""
-          }`}
+          onClick={onSubmit}
+          className="text-xs flex items-center justify-center gap-1.5 cursor-pointer px-6 py-2.5 min-w-[220px] rounded-[var(--fintech-radius-md)]"
         >
-          {isHolding && (
-            <div
-              className="absolute inset-0 bg-emerald-500/35 pointer-events-none transition-none"
-              style={{
-                width: `${Math.min(100, holdProgress * 100)}%`,
-              }}
-            />
+          {isProcessing ? (
+            <>
+              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <span>
+                {t("treasury.signing.processingBatch", "Processing {{current}} of {{total}}...", {
+                  current: batchProgress.current + 1,
+                  total: batchProgress.total,
+                })}
+              </span>
+            </>
+          ) : (
+            <>
+              <Check className="w-3.5 h-3.5" />
+              <span>
+                {pendingCount === 1
+                  ? t("treasury.signing.recordOnePayment", "Record 1 Payment")
+                  : t("treasury.signing.recordNPayments", "Record {{count}} Payments", {
+                      count: pendingCount,
+                    })}
+              </span>
+            </>
           )}
-
-          <span className="relative z-10 flex items-center gap-1.5 font-bold">
-            {isProcessing ? (
-              <>
-                <Sparkles className="w-3.5 h-3.5 animate-spin text-emerald-400" />
-                <span>
-                  Processing {batchProgress.current + 1} of {batchProgress.total}...
-                </span>
-              </>
-            ) : isHolding ? (
-              <>
-                <Lock className="w-3.5 h-3.5 text-emerald-400 animate-pulse" />
-                <span>
-                  Hold to Commit: {((holdDurationMs * (1 - holdProgress)) / 1000).toFixed(1)}s
-                </span>
-              </>
-            ) : (
-              <>
-                <Lock className="w-3.5 h-3.5" />
-                <span>
-                  Hold to Sign Batch ({formatMoney(totalBatchAmount, currency)})
-                </span>
-              </>
-            )}
-          </span>
         </Button>
       </div>
     </div>

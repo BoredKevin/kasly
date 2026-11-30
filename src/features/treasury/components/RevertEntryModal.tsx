@@ -1,5 +1,5 @@
-import { useState, useEffect, useRef } from "react";
-import { useQuery, useMutation, useConvex } from "convex/react";
+import { useState } from "react";
+import { useMutation, useConvex } from "convex/react";
 import { useTranslation } from "react-i18next";
 import { api } from "../../../../convex/_generated/api";
 import { Id } from "../../../../convex/_generated/dataModel";
@@ -10,18 +10,12 @@ import {
   Badge,
 } from "@boredkevin/ui";
 import {
-  Lock,
-  Sparkles,
-  KeyRound,
-  ShieldCheck,
   AlertTriangle,
-  ChevronDown,
+  Check,
+  Loader2,
 } from "lucide-react";
-import {
-  loadKeypair,
-  signLedgerPayload,
-  SigningPayload,
-} from "../../../lib/treasury-crypto";
+import { useDeviceSigningKey } from "../hooks/useDeviceSigningKey";
+import { AuthorizeDeviceCard } from "./AuthorizeDeviceCard";
 
 export interface TargetLedgerEntry {
   _id: Id<"ledgerEntries">;
@@ -51,73 +45,34 @@ export function RevertEntryModal({
   entry,
   currency = "---",
   onSuccess,
-  onOpenKeyGen,
 }: RevertEntryModalProps) {
   const { t } = useTranslation();
   const convex = useConvex();
-  const myKeys = useQuery(api.treasury.keys.getMyKeys, { organizationId });
+  const device = useDeviceSigningKey(organizationId);
 
   const [reason, setReason] = useState<string>("");
-  const [selectedKeyIdState, setSelectedKeyIdState] = useState<string>("");
-  const [showAdvanced, setShowAdvanced] = useState<boolean>(false);
   const [isSigning, setIsSigning] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // 5-second hold to commit state
-  const HOLD_DURATION_MS = 3000;
-  const [holdProgress, setHoldProgress] = useState<number>(0);
-  const [isHolding, setIsHolding] = useState<boolean>(false);
-  const holdTimerRef = useRef<number | null>(null);
-  const holdStartTimeRef = useRef<number | null>(null);
-
   const revertEntryMutation = useMutation(api.treasury.ledger.revertEntry);
-
-  // Active (non-revoked) keys belonging to current user
-  const activeKeys = myKeys?.filter((k) => !k.revokedAt) ?? [];
-  const selectedKeyId = selectedKeyIdState || activeKeys[0]?.keyId || "";
-
-  // Clean up animation frame timer on unmount
-  useEffect(() => {
-    return () => {
-      if (holdTimerRef.current !== null) {
-        cancelAnimationFrame(holdTimerRef.current);
-      }
-    };
-  }, []);
 
   if (!isOpen || !entry || typeof document === "undefined") return null;
 
   const compensatingDirection = entry.direction === "credit" ? "debit" : "credit";
   const isTargetCredit = entry.direction === "credit";
 
-  const isSubmitDisabled = Boolean(isSigning || activeKeys.length === 0 || !reason.trim() || !selectedKeyId);
-
-  const stopHold = () => {
-    setIsHolding(false);
-    setHoldProgress(0);
-    holdStartTimeRef.current = null;
-    if (holdTimerRef.current !== null) {
-      cancelAnimationFrame(holdTimerRef.current);
-      holdTimerRef.current = null;
-    }
-  };
+  const isSubmitDisabled = Boolean(
+    isSigning || device.status !== "ready" || !reason.trim()
+  );
 
   const executeRevert = async () => {
-    if (!reason.trim() || !selectedKeyId || isSubmitDisabled) return;
+    if (!reason.trim() || isSubmitDisabled) return;
 
     setIsSigning(true);
     setError(null);
 
     try {
-      // 1. Retrieve local non-extractable private key from IndexedDB
-      const storedKey = await loadKeypair(selectedKeyId);
-      if (!storedKey) {
-        throw new Error(
-          `Private key for (${selectedKeyId.slice(0, 8)}...) not found in this browser's IndexedDB. Did you generate this key on another device?`
-        );
-      }
-
-      // 2. Query chain HEAD to determine sequence and previousHash
+      // 1. Query chain HEAD to determine sequence and previousHash
       const latestEntry = await convex.query(api.treasury.ledger.getLatestEntry, {
         fundId: entry.fundId,
       });
@@ -126,24 +81,21 @@ export function RevertEntryModal({
       const previousHash = latestEntry.nextPreviousHash;
       const memo = `Revert #${entry.sequenceNumber}: ${reason.trim()}`;
 
-      // 3. Construct signing payload for compensating transaction and digitally sign via Web Crypto
-      const payload: SigningPayload = {
+      // 2. Construct signing payload for compensating transaction and digitally sign via Web Crypto
+      const { signature, keyId } = await device.signPayload({
         fundId: entry.fundId,
         sequenceNumber,
         previousHash,
         direction: compensatingDirection,
         amount: entry.amount,
         memo,
-        keyId: selectedKeyId,
-      };
+      });
 
-      const { signature } = await signLedgerPayload(storedKey.privateKey, payload);
-
-      // 4. Submit revert mutation to Convex backend
+      // 3. Submit revert mutation to Convex backend
       await revertEntryMutation({
         targetEntryId: entry._id,
         reason: reason.trim(),
-        keyId: selectedKeyId,
+        keyId,
         previousHash,
         signature,
       });
@@ -161,32 +113,6 @@ export function RevertEntryModal({
     } finally {
       setIsSigning(false);
     }
-  };
-
-  const startHold = (e: React.SyntheticEvent) => {
-    if (isSubmitDisabled) return;
-    e.preventDefault();
-
-    setIsHolding(true);
-    holdStartTimeRef.current = null;
-
-    const update = (now: DOMHighResTimeStamp) => {
-      if (holdStartTimeRef.current === null) {
-        holdStartTimeRef.current = now;
-      }
-      const elapsed = now - holdStartTimeRef.current;
-      const progress = Math.min(1, elapsed / HOLD_DURATION_MS);
-      setHoldProgress(progress);
-
-      if (progress >= 1) {
-        stopHold();
-        void executeRevert();
-      } else {
-        holdTimerRef.current = requestAnimationFrame(update);
-      }
-    };
-
-    holdTimerRef.current = requestAnimationFrame(update);
   };
 
   return (
@@ -266,74 +192,19 @@ export function RevertEntryModal({
                 />
               </div>
 
-              {/* Advanced / Signing Key Disclosure */}
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowAdvanced(!showAdvanced)}
-                  className="text-xs text-muted-foreground hover:text-foreground flex items-center gap-1.5 transition-colors cursor-pointer py-1"
-                >
-                  <KeyRound className="w-3.5 h-3.5 text-primary" />
-                  <span>Advanced Signing Options</span>
-                  <ChevronDown className={`w-3.5 h-3.5 transition-transform ${showAdvanced ? "rotate-180" : ""}`} />
-                </button>
-
-                {showAdvanced && (
-                  <div className="mt-2 p-3 bg-muted/20 border border-border/70 rounded-[var(--fintech-radius-sm)] space-y-3 animate-in fade-in-50 duration-150">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-medium text-foreground">
-                          Signing Key
-                        </label>
-                        {onOpenKeyGen && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="sm"
-                            chamfer="none"
-                            onClick={onOpenKeyGen}
-                            className="h-5 text-[10px] text-primary hover:underline font-mono cursor-pointer px-1"
-                          >
-                            + Generate Key
-                          </Button>
-                        )}
-                      </div>
-
-                      {activeKeys.length > 0 ? (
-                        <select
-                          value={selectedKeyId}
-                          onChange={(e) => setSelectedKeyIdState(e.target.value)}
-                          disabled={isSigning}
-                          className="w-full h-8 px-2 bg-background border border-border text-xs text-foreground font-mono focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer rounded-[var(--fintech-radius-xs)]"
-                        >
-                          {activeKeys.map((k) => (
-                            <option key={k._id} value={k.keyId}>
-                              {k.label || "Device Key"} ({k.keyId.slice(0, 8)}...)
-                            </option>
-                          ))}
-                        </select>
-                      ) : (
-                        <p className="text-xs text-amber-300">No active keys registered on this device.</p>
-                      )}
-                    </div>
-
-                    <p className="text-[11px] text-muted-foreground leading-relaxed flex items-center gap-1.5">
-                      <ShieldCheck className="w-3.5 h-3.5 text-primary shrink-0" />
-                      <span>The reverse entry will be cryptographically signed by your browser private key.</span>
-                    </p>
-                  </div>
-                )}
-              </div>
+              {device.status !== "loading" && device.status !== "ready" && (
+                <AuthorizeDeviceCard organizationId={organizationId} status={device.status} compact />
+              )}
 
               {/* Form Action Buttons */}
-              <div className="pt-3 border-t border-border space-y-1.5">
+              <div className="pt-3 border-t border-border">
                 <div className="flex items-center justify-end gap-2">
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
                     chamfer="none"
-                    disabled={isSigning || isHolding}
+                    disabled={isSigning}
                     onClick={onClose}
                     className="cursor-pointer text-xs"
                   >
@@ -341,55 +212,28 @@ export function RevertEntryModal({
                   </Button>
                   <Button
                     type="button"
-                    variant="cyber"
+                    variant="default"
                     size="sm"
                     chamfer="none"
                     disabled={isSubmitDisabled}
-                    onPointerDown={startHold}
-                    onPointerUp={stopHold}
-                    onPointerLeave={stopHold}
-                    onPointerCancel={stopHold}
-                    onContextMenu={(e) => e.preventDefault()}
-                    className={`relative overflow-hidden text-xs flex items-center justify-center gap-1.5 cursor-pointer select-none px-4 py-2 min-w-[220px] transition-all ${isHolding ? "border-amber-400/80 shadow-[0_0_15px_rgba(245,158,11,0.3)]" : ""
-                      }`}
+                    onClick={() => {
+                      void executeRevert();
+                    }}
+                    className="text-xs flex items-center justify-center gap-1.5 cursor-pointer px-4 py-2 min-w-[160px]"
                   >
-                    {/* 5-second Hold Progress Fill */}
-                    {isHolding && (
-                      <div
-                        className="absolute inset-0 bg-amber-500/35 pointer-events-none transition-none"
-                        style={{
-                          width: `${Math.min(100, holdProgress * 100)}%`,
-                        }}
-                      />
+                    {isSigning ? (
+                      <>
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        <span>{t("treasury.signing.confirmingReversal", "Confirming...")}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-3.5 h-3.5" />
+                        <span>{t("treasury.signing.confirmReversal", "Confirm Reversal")}</span>
+                      </>
                     )}
-
-                    <span className="relative z-10 flex items-center gap-1.5 font-mono">
-                      {isSigning ? (
-                        <>
-                          <Sparkles className="w-3.5 h-3.5 animate-spin text-amber-400" />
-                          <span>Signing & Committing...</span>
-                        </>
-                      ) : isHolding ? (
-                        <>
-                          <Lock className="w-3.5 h-3.5 text-amber-400 animate-pulse" />
-                          <span>
-                            Hold to Sign: {((HOLD_DURATION_MS * (1 - holdProgress)) / 1000).toFixed(1)}s
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <Lock className="w-3.5 h-3.5" />
-                          <span>Hold to Sign Reversal</span>
-                        </>
-                      )}
-                    </span>
                   </Button>
                 </div>
-                {!isSubmitDisabled && !isSigning && (
-                  <p className="text-[10px] font-mono text-muted-foreground text-right">
-                    You cannot undo this action!
-                  </p>
-                )}
               </div>
             </form>
       </div>
