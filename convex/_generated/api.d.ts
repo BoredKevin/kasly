@@ -16,6 +16,7 @@ import type * as email_brevoPasswordReset from "../email/brevoPasswordReset.js";
 import type * as http from "../http.js";
 import type * as invites from "../invites.js";
 import type * as members from "../members.js";
+import type * as migrations_v2ToV3 from "../migrations/v2ToV3.js";
 import type * as nisn from "../nisn.js";
 import type * as organizations from "../organizations.js";
 import type * as permissions from "../permissions.js";
@@ -58,6 +59,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   invites: typeof invites;
   members: typeof members;
+  "migrations/v2ToV3": typeof migrations_v2ToV3;
   nisn: typeof nisn;
   organizations: typeof organizations;
   permissions: typeof permissions;

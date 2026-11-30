@@ -122,12 +122,6 @@ export const populate = mutation({
         description:
           "Controls whether personalized pre-registration invitation links are enabled.",
       },
-      {
-        key: "enablePublicLedgerReceipts",
-        value: true,
-        description:
-          "Controls whether possessing a transaction hash allows viewing the cryptographic receipt without logging in.",
-      },
     ];
 
     const existingSettings = await ctx.db.query("appSettings").collect();
