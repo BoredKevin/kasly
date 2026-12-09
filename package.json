@@ -28,7 +28,7 @@
     "@boredkevin/ui": "^0.1.1",
     "@convex-dev/auth": "^0.0.95",
     "@fontsource/plus-jakarta-sans": "^5.3.0",
-    "convex": "^1.51.0",
+    "convex": "^1.51.2",
     "convex-passkey-auth": "^1.0.1",
     "i18next": "^26.4.0",
     "i18next-browser-languagedetector": "^8.2.1",
